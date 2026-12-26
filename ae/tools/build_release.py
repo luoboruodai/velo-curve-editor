@@ -51,6 +51,25 @@ FORBIDDEN = re.compile(
     r'|github_pat_',
     re.IGNORECASE,
 )
+# Bundled frozen runtimes (PyInstaller's base_library.zip and Contents/Frameworks)
+# embed third-party CPython doctests such as `C:/Users/Barney` and toolchain
+# `/private/tmp` build flags, so they skip only the four generic placeholder path
+# rules while keeping every private-document, reference-product and credential rule.
+RUNTIME_FORBIDDEN = re.compile(
+    r'PROJECT\.md'
+    r'|PRODUCT\.md'
+    r'|\.tower'
+    r'|\.kimi-code'
+    r'|td仿ae拉曲线插件'
+    r'|(?<![A-Za-z])tease(?![A-Za-z])'
+    r'|(?<![A-Za-z])t\s+ease(?![A-Za-z])'
+    r'|easeline'
+    r'|motiontoolbox'
+    r'|BEGIN [A-Z ]*PRIVATE KEY'
+    r'|ghp_[A-Za-z0-9]'
+    r'|github_pat_',
+    re.IGNORECASE,
+)
 
 
 def version_info():

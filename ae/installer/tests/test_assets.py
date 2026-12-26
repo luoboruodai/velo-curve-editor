@@ -117,6 +117,59 @@ class AssetTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 verify_public_archive(named)
 
+    def test_privacy_scan_allows_bundled_runtime_examples_only(self):
+        workstation = b'/Users/x/' + b'vibe' + b'coding_prj' + b'/velo'
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            allowed = base / 'runtime.zip'
+            with zipfile.ZipFile(allowed, 'w') as bundle:
+                bundle.writestr(
+                    'VeloInstaller.app/Contents/Resources/base_library.zip',
+                    b"splitroot('C:/Users/Barney')",
+                )
+                bundle.writestr(
+                    'VeloInstaller.app/Contents/Frameworks/libpython3.12.dylib',
+                    b'/private/tmp/build C:/Users/Barney',
+                )
+            verify_public_archive(allowed)
+
+            first_party = base / 'first-party.zip'
+            with zipfile.ZipFile(first_party, 'w') as bundle:
+                bundle.writestr(
+                    'VeloInstaller.app/Contents/Resources/base_library.zip',
+                    b"splitroot('C:/Users/Barney')",
+                )
+                bundle.writestr(
+                    'VeloInstaller.app/Contents/Resources/payload/index.html',
+                    b'C:/Users/alice/AppData',
+                )
+            with self.assertRaises(RuntimeError):
+                verify_public_archive(first_party)
+
+            for index, sample in enumerate((
+                b'ghp_0123456789abcdef',
+                b'see PROJECT.md',
+                b'Tease curve',
+                workstation,
+            )):
+                with self.subTest(sample=sample):
+                    archive = base / f'runtime-leak-{index}.zip'
+                    with zipfile.ZipFile(archive, 'w') as bundle:
+                        bundle.writestr('VeloInstaller.app/Contents/Resources/base_library.zip', sample)
+                    with self.assertRaises(RuntimeError):
+                        verify_public_archive(archive)
+                    framework = base / f'framework-leak-{index}.zip'
+                    with zipfile.ZipFile(framework, 'w') as bundle:
+                        bundle.writestr('VeloInstaller.app/Contents/Frameworks/libpython3.12.dylib', sample)
+                    with self.assertRaises(RuntimeError):
+                        verify_public_archive(framework)
+
+            named = base / 'runtime-named.zip'
+            with zipfile.ZipFile(named, 'w') as bundle:
+                bundle.writestr('VeloInstaller.app/Contents/Frameworks//Users/alice/x.dylib', b'clean body')
+            with self.assertRaises(RuntimeError):
+                verify_public_archive(named)
+
     def test_installer_sources_contain_no_developer_username(self):
         installer = Path(__file__).resolve().parents[1]
         sources = sorted(list(installer.glob('*.py')) + list((installer / 'tests').glob('*.py')))

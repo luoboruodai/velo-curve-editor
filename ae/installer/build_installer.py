@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import plistlib
+import re
 from pathlib import Path
 import shutil
 import stat
@@ -21,10 +22,15 @@ if str(ROOT) not in sys.path:
 from ae.installer.build_payload import build_payload
 from ae.installer.core import VERSION, verify_payload
 from ae.installer.verify_assets import verify_assets
-from ae.tools.build_release import FORBIDDEN
+from ae.tools.build_release import FORBIDDEN, RUNTIME_FORBIDDEN
 
 INSTALLER = ROOT / 'ae' / 'installer'
 DIST = ROOT / 'dist'
+# Bundled third-party frozen runtime members inside a macOS app bundle; every
+# other archive member keeps the full FORBIDDEN scan.
+RUNTIME_MEMBER = re.compile(r'/Contents/(?:Frameworks/|Resources/base_library\.zip$)')
+# Developer workstation marker that must never appear even in bundled runtimes.
+WORKSTATION_PATH = re.compile('vibe' + 'coding_prj')
 
 
 def source_dirty() -> bool:
@@ -81,15 +87,23 @@ def verify_windows_version(executable: Path) -> None:
         raise RuntimeError('Windows version strings differ from the release')
 
 
-def contains_forbidden(data: bytes) -> bool:
-    return FORBIDDEN.search(data.decode('utf-8', errors='ignore')) is not None
+def contains_forbidden(data: bytes, pattern=FORBIDDEN) -> bool:
+    return pattern.search(data.decode('utf-8', errors='ignore')) is not None
 
 
 def verify_public_archive(path: Path) -> None:
     if path.suffix == '.zip':
         with zipfile.ZipFile(path) as archive:
             for name in archive.namelist():
-                if contains_forbidden(name.encode('utf-8')) or contains_forbidden(archive.read(name)):
+                if contains_forbidden(name.encode('utf-8')):
+                    raise RuntimeError(f'Private path or credential-like content in {name}')
+                data = archive.read(name)
+                if RUNTIME_MEMBER.search(name):
+                    if contains_forbidden(data, WORKSTATION_PATH):
+                        raise RuntimeError(f'Workstation path in bundled runtime {name}')
+                    if contains_forbidden(data, RUNTIME_FORBIDDEN):
+                        raise RuntimeError(f'Private path or credential-like content in {name}')
+                elif contains_forbidden(data):
                     raise RuntimeError(f'Private path or credential-like content in {name}')
     elif contains_forbidden(path.read_bytes()):
         raise RuntimeError('Private path or credential-like content in executable')
