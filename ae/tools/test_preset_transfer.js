@@ -132,4 +132,97 @@ const invalidSegments = JSON.parse(JSON.stringify(multiExport));
 invalidSegments.presets.at(-1).state.segments = [];
 rejects(invalidSegments, existing);
 
-console.log(`1..${checks}`);
+const physicsState = model.serializable(model.normalize({
+  mode: 'elastic', direction: 'out', elastic_gain: 0.42, frequency: 2.4,
+  stiff: 0.73, settle: 0.21, heavy: 0.64, first_bounce: 0.88, sparse_keys: false
+}));
+check(['stiff', 'settle', 'heavy', 'first_bounce', 'sparse_keys'].every(key => Object.prototype.hasOwnProperty.call(model.DEFAULTS, key)), 'curve model defaults include the v1.3.0 physics fields');
+const physicsUser = { id: 'preset_user_physics', label: 'Elastic 物理', state: physicsState };
+const physicsExport = transfer.presetExportData([physicsUser], [], []);
+const physicsResult = transfer.parsePresetImport(JSON.parse(JSON.stringify(physicsExport)), [], ids);
+const restoredPhysics = physicsResult.userPresets[0].state;
+check(Math.abs(restoredPhysics.stiff - 0.73) < 1e-12 && Math.abs(restoredPhysics.settle - 0.21) < 1e-12, 'stiffness and settle survive the preset export/import round trip');
+check(Math.abs(restoredPhysics.heavy - 0.64) < 1e-12 && Math.abs(restoredPhysics.first_bounce - 0.88) < 1e-12, 'heavy and first_bounce survive the preset export/import round trip');
+check(restoredPhysics.sparse_keys === false, 'sparse_keys=false survives the preset export/import round trip');
+const sparseTrueUser = { id: 'preset_user_sparse', label: 'Bounce sparse', state: model.serializable(model.normalize({ mode: 'bounce', heavy: 0.3, first_bounce: 0.9, sparse_keys: true })) };
+const sparseTrueResult = transfer.parsePresetImport(JSON.parse(JSON.stringify(transfer.presetExportData([sparseTrueUser], [], []))), [], ids);
+check(sparseTrueResult.userPresets[0].state.sparse_keys === true, 'sparse_keys=true survives the preset export/import round trip');
+for (const field of ['stiff', 'settle', 'heavy', 'first_bounce']) {
+  const invalidNumber = JSON.parse(JSON.stringify(physicsExport));
+  invalidNumber.presets.at(-1).state[field] = '0.5';
+  rejects(invalidNumber, existing);
+  const infiniteNumber = JSON.parse(JSON.stringify(physicsExport));
+  infiniteNumber.presets.at(-1).state[field] = Infinity;
+  rejects(infiniteNumber, existing);
+}
+const invalidSparse = JSON.parse(JSON.stringify(physicsExport));
+invalidSparse.presets.at(-1).state.sparse_keys = 'yes';
+rejects(invalidSparse, existing);
+const invalidSparseNumber = JSON.parse(JSON.stringify(physicsExport));
+invalidSparseNumber.presets.at(-1).state.sparse_keys = 1;
+rejects(invalidSparseNumber, existing);
+
+const defaultsSource = source.match(/const DEFAULT_SETTINGS = \{[\s\S]*?\};/);
+check(Boolean(defaultsSource), 'DEFAULT_SETTINGS is extractable for settings migration tests');
+const i18nStub = { normalizeLanguage: (value) => (['zh-CN', 'en', 'ja', 'ko'].includes(value) ? value : 'zh-CN') };
+function loadWithStored(raw) {
+  const localStorage = { getItem: (key) => (key === 'velo-ae-settings-v2' ? raw : null) };
+  return new Function('model', 'localStorage', 'i18n', `${defaultsSource[0]}\n${declaration('loadSettings')}\nreturn loadSettings();`)(model, localStorage, i18nStub);
+}
+check(loadWithStored(null).sparse_keys === true, 'absent settings storage defaults sparse_keys to true');
+check(loadWithStored(JSON.stringify({ language: 'en', compact: true })).sparse_keys === true, 'pre-v1.3.0 settings without sparse_keys migrate to true');
+check(loadWithStored(JSON.stringify({ sparse_keys: false })).sparse_keys === false, 'an explicit stored sparse_keys=false is preserved');
+check(loadWithStored(JSON.stringify({ sparse_keys: true })).sparse_keys === true, 'an explicit stored sparse_keys=true is preserved');
+check(loadWithStored(JSON.stringify({ sparse_keys: 'false' })).sparse_keys === true, 'non-boolean stored sparse_keys falls back safely to the default');
+check(loadWithStored('{broken json').sparse_keys === true, 'corrupt settings JSON still yields the sparse_keys default');
+check(source.includes("localStorage.setItem('velo-ae-settings-v2', JSON.stringify(settings))") && source.includes('changeSettings({ sparse_keys: ui.sparseKeys.checked })'), 'the sparse-keys toggle persists through the debounced v2 settings store');
+
+const hostStart = source.indexOf('  function escapeScriptText(');
+const hostEnd = source.indexOf('\n  async function inspectHost(', hostStart);
+check(hostStart >= 0 && hostEnd > hostStart, 'host bridge helpers and hostCall are extractable');
+const hostSource = source.slice(hostStart, hostEnd);
+function captureEvalScript(script) {
+  const dispatched = [];
+  const windowRef = {
+    CSInterface: function CSInterface() {
+      this.evalScript = (sourceText, callback) => {
+        dispatched.push(sourceText);
+        callback(JSON.stringify({ ok: true }));
+      };
+    }
+  };
+  const call = new Function('window', 'translatedError', `${hostSource}\nreturn hostCall;`)(windowRef, translatedError);
+  return { dispatched, run: () => call(script) };
+}
+const { escapeScriptText, scriptJson } = new Function(`${declaration('escapeScriptText')}\n${declaration('scriptJson')}\nreturn { escapeScriptText, scriptJson };`)();
+const separatorName = 'a\u2028b\u2029c';
+check(JSON.stringify({ name: separatorName }).includes('\u2028') && JSON.stringify({ name: separatorName }).includes('\u2029'), 'raw JSON.stringify emits unescaped U+2028/U+2029 (the bug being guarded)');
+const separatorPreset = { id: 'preset_user_sep', label: separatorName, state: model.serializable({ x1: 0.2, y1: 0.3, x2: 0.7, y2: 0.9 }) };
+const separatorData = transfer.presetExportData([separatorPreset], [], []);
+const separatorPayload = JSON.stringify(separatorData, null, 2);
+const exportScript = `VeloAE.exportPresetFile(${scriptJson(separatorPayload)})`;
+const applyArg = scriptJson({ plan: { keys: [] }, dtFrames: 60, name: separatorName });
+check(escapeScriptText(scriptJson({ name: separatorName })) === scriptJson({ name: separatorName }), 'escaping is idempotent so scriptJson plus hostCall never double-escapes');
+const rawInterpolations = source.match(/VeloAE\.[A-Za-z]+\(\$\{JSON\.stringify\(/g) || [];
+check(rawInterpolations.length === 0, 'no VeloAE host call interpolates raw JSON.stringify into evalScript');
+
+(async () => {
+  const exportCapture = captureEvalScript(exportScript);
+  await exportCapture.run();
+  const exportDispatched = exportCapture.dispatched[0];
+  check(!exportDispatched.includes('\u2028') && !exportDispatched.includes('\u2029'), 'exportPresetFile evalScript source contains no raw U+2028 or U+2029');
+  const exportArg = exportDispatched.slice('VeloAE.exportPresetFile('.length, -1);
+  check(JSON.parse(JSON.parse(exportArg)).presets.at(-1).label === separatorName, 'the escaped exportPresetFile argument round-trips back to the original preset name');
+  const applyCapture = captureEvalScript(`VeloAE.applyPhysics(${applyArg})`);
+  await applyCapture.run();
+  check(!applyCapture.dispatched[0].includes('\u2028') && !applyCapture.dispatched[0].includes('\u2029'), 'applyPhysics evalScript source contains no raw U+2028 or U+2029');
+  check(JSON.parse(applyArg).name === separatorName, 'JSON.parse of the escaped single-level argument round-trips to the original name');
+  const unsafeCapture = captureEvalScript(`VeloAE.apply(${JSON.stringify({ name: separatorName })})`);
+  await unsafeCapture.run();
+  check(!unsafeCapture.dispatched[0].includes('\u2028') && !unsafeCapture.dispatched[0].includes('\u2029'), 'hostCall centrally escapes raw U+2028/U+2029 even if a caller forgets scriptJson');
+  check(JSON.parse(unsafeCapture.dispatched[0].slice('VeloAE.apply('.length, -1)).name === separatorName, 'centrally escaped payloads still parse back to the original string');
+  console.log(`1..${checks}`);
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

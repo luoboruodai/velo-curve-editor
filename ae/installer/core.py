@@ -7,16 +7,24 @@ from pathlib import Path, PurePosixPath
 import shutil
 import tempfile
 from datetime import datetime, timezone
+from typing import Callable
 import uuid
 import xml.etree.ElementTree as ET
 
 BUNDLE_ID = 'com.velo.curveeditor'
-VERSION = '1.2.1'
+VERSION = '1.3.0'
 BACKUP_DIR = 'Velo-backup'
+
+ProgressCallback = Callable[[int], None]
 
 
 class InstallError(RuntimeError):
     pass
+
+
+def _report(progress: ProgressCallback | None, percent: int) -> None:
+    if progress is not None:
+        progress(percent)
 
 
 def sha256(path: Path) -> str:
@@ -167,8 +175,9 @@ def replace_panel(candidate: Path, root: Path, backup: bool) -> Path | None:
     return backup_dir
 
 
-def install_panel(payload: Path, root: Path, backup: bool = True) -> dict:
+def install_panel(payload: Path, root: Path, backup: bool = True, progress: ProgressCallback | None = None) -> dict:
     verify_payload(Path(payload))
+    _report(progress, 15)
     root = Path(root).expanduser()
     target = safe_destination(root)
     root.mkdir(parents=True, exist_ok=True)
@@ -176,9 +185,12 @@ def install_panel(payload: Path, root: Path, backup: bool = True) -> dict:
     try:
         candidate = transaction / BUNDLE_ID
         shutil.copytree(Path(payload) / BUNDLE_ID, candidate)
+        _report(progress, 45)
         if file_hashes(candidate) != file_hashes(Path(payload) / BUNDLE_ID):
             raise InstallError('Staged panel files differ from the payload.')
+        _report(progress, 65)
         backup_dir = replace_panel(candidate, root, backup)
+        _report(progress, 90)
         return {
             'action': 'install',
             'version': VERSION,
@@ -233,17 +245,21 @@ def verify_backup(root: Path, directory: Path) -> dict:
     return manifest
 
 
-def restore_backup(root: Path, directory: Path, backup: bool = True) -> dict:
+def restore_backup(root: Path, directory: Path, backup: bool = True, progress: ProgressCallback | None = None) -> dict:
     root = Path(root).expanduser()
     manifest = verify_backup(root, Path(directory))
+    _report(progress, 15)
     safe_destination(root)
     transaction = Path(tempfile.mkdtemp(prefix='.velo-restore-', dir=root))
     try:
         candidate = transaction / BUNDLE_ID
         shutil.copytree(Path(directory) / BUNDLE_ID, candidate)
+        _report(progress, 45)
         if file_hashes(candidate) != manifest['files']:
             raise InstallError('Staged backup files differ from the backup manifest.')
+        _report(progress, 65)
         current_backup = replace_panel(candidate, root, backup)
+        _report(progress, 90)
         return {
             'action': 'restore',
             'version': installed_version(root / BUNDLE_ID),

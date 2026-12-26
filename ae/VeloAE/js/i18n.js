@@ -896,6 +896,110 @@
   };
   LANGUAGES.forEach(function (language) { dictionaries[language]['action.inspectTitle'] = inspectOnlyTitles[language]; });
 
+  var physicsDictionaries = {
+    'zh-CN': {
+      'param.stiffness': '刚度',
+      'param.settle': '收敛',
+      'param.heavy': '重力',
+      'param.firstBounce': '首弹',
+      'settings.sparseKeys': '物理稀疏关键帧',
+      'settings.sparseKeysHint': '为 Elastic / Bounce 仅写入极值关键帧，跨度不足时自动回退为烘焙采样',
+      'ease.clearBaked': '清除烘焙',
+      'ease.clearBakedTitle': '清除 Velo 烘焙生成的中间关键帧',
+      'status.clearingBaked': '正在清除烘焙关键帧…',
+      'status.clearedBaked': '已清除 {removed} 个烘焙关键帧 · 涉及 {props} 个属性，可一次撤销',
+      'status.noBakedKeys': '未找到 Velo 烘焙生成的中间关键帧',
+      'status.applyingPhysics': '正在应用物理关键帧…',
+      'status.appliedPhysics': '已应用物理关键帧 · {props} 个属性、{keys} 个关键帧，可一次撤销',
+      'status.physicsFallbackBake': '关键帧跨度不足，已回退为烘焙采样',
+      'error.invalidPhysicsPlan': '无效的物理关键帧计划。'
+    },
+    en: {
+      'param.stiffness': 'Stiffness',
+      'param.settle': 'Settle',
+      'param.heavy': 'Gravity',
+      'param.firstBounce': 'First Bounce',
+      'settings.sparseKeys': 'Sparse physics keyframes',
+      'settings.sparseKeysHint': 'Write sparse extremum keyframes for Elastic / Bounce; fall back to baking on short spans',
+      'ease.clearBaked': 'Clear Baked',
+      'ease.clearBakedTitle': 'Remove intermediate keyframes baked by Velo',
+      'status.clearingBaked': 'Clearing baked keyframes…',
+      'status.clearedBaked': 'Cleared {removed} baked keyframes across {props} properties · One undo step',
+      'status.noBakedKeys': 'No Velo-baked intermediate keyframes found',
+      'status.applyingPhysics': 'Applying physics keyframes…',
+      'status.appliedPhysics': 'Physics applied · {props} properties · {keys} keyframes · One undo step',
+      'status.physicsFallbackBake': 'Span too short for sparse physics keys; baked samples used instead',
+      'error.invalidPhysicsPlan': 'Invalid physics keyframe plan.'
+    },
+    ja: {
+      'param.stiffness': '剛性',
+      'param.settle': '収束',
+      'param.heavy': '重力',
+      'param.firstBounce': '初回バウンス',
+      'settings.sparseKeys': '物理スパースキーフレーム',
+      'settings.sparseKeysHint': 'Elastic / Bounce の極値に少数のキーフレームを配置し、短い区間ではベイクに切り替えます',
+      'ease.clearBaked': 'ベイク削除',
+      'ease.clearBakedTitle': 'Velo がベイクした中間キーフレームを削除',
+      'status.clearingBaked': 'ベイク済みキーフレームを削除中…',
+      'status.clearedBaked': '{props} 個のプロパティから {removed} 個のベイク済みキーフレームを削除 · 1 回で取り消せます',
+      'status.noBakedKeys': 'Velo がベイクした中間キーフレームが見つかりません',
+      'status.applyingPhysics': '物理キーフレームを適用中…',
+      'status.appliedPhysics': '物理キーフレームを適用しました · プロパティ {props} 個 · キーフレーム {keys} 個 · 1 回で取り消せます',
+      'status.physicsFallbackBake': 'キーフレーム間隔が短いため、ベイクにフォールバックしました',
+      'error.invalidPhysicsPlan': '物理キーフレームプランが無効です。'
+    },
+    ko: {
+      'param.stiffness': '강성',
+      'param.settle': '수렴',
+      'param.heavy': '중력',
+      'param.firstBounce': '첫 바운스',
+      'settings.sparseKeys': '물리 스파스 키프레임',
+      'settings.sparseKeysHint': 'Elastic / Bounce에 극값 키프레임만 드문드문 배치하며, 짧은 구간에서는 베이크로 대체합니다',
+      'ease.clearBaked': '베이크 삭제',
+      'ease.clearBakedTitle': 'Velo가 베이크한 중간 키프레임 삭제',
+      'status.clearingBaked': '베이크된 키프레임 삭제 중…',
+      'status.clearedBaked': '속성 {props}개에서 베이크된 키프레임 {removed}개 삭제 · 한 번에 실행 취소 가능',
+      'status.noBakedKeys': 'Velo가 베이크한 중간 키프레임을 찾을 수 없습니다',
+      'status.applyingPhysics': '물리 키프레임 적용 중…',
+      'status.appliedPhysics': '물리 키프레임 적용 완료 · 속성 {props}개 · 키프레임 {keys}개 · 한 번에 실행 취소 가능',
+      'status.physicsFallbackBake': '키프레임 구간이 짧아 베이크 샘플로 대체했습니다',
+      'error.invalidPhysicsPlan': '유효하지 않은 물리 키프레임 플랜입니다.'
+    }
+  };
+  LANGUAGES.forEach(function (language) { Object.assign(dictionaries[language], physicsDictionaries[language]); });
+
+  var shortcutDictionaries = {
+    'zh-CN': {
+      'shortcut.playPause': '播放 / 暂停预览',
+      'shortcut.reverse': '反向当前曲线',
+      'shortcut.smooth': '整体平滑关键帧',
+      'shortcut.read': '读取 AE 曲线',
+      'shortcut.apply': '应用曲线到 AE'
+    },
+    en: {
+      'shortcut.playPause': 'Play / pause preview',
+      'shortcut.reverse': 'Reverse current curve',
+      'shortcut.smooth': 'Smooth all keyframes',
+      'shortcut.read': 'Read AE curve',
+      'shortcut.apply': 'Apply curve to AE'
+    },
+    ja: {
+      'shortcut.playPause': 'プレビューを再生／一時停止',
+      'shortcut.reverse': '現在のカーブを反転',
+      'shortcut.smooth': 'キーフレームを一括平滑化',
+      'shortcut.read': 'AE カーブを読み込む',
+      'shortcut.apply': 'カーブを AE に適用'
+    },
+    ko: {
+      'shortcut.playPause': '미리보기 재생 / 일시정지',
+      'shortcut.reverse': '현재 커브 반전',
+      'shortcut.smooth': '전체 키프레임 스무싱',
+      'shortcut.read': 'AE 커브 읽기',
+      'shortcut.apply': '커브를 AE에 적용'
+    }
+  };
+  LANGUAGES.forEach(function (language) { Object.assign(dictionaries[language], shortcutDictionaries[language]); });
+
   var currentLanguage = DEFAULT_LANGUAGE;
   function hasOwn(object, key) { return Object.prototype.hasOwnProperty.call(object, key); }
   function normalizeLanguage(language) { return LANGUAGES.indexOf(language) >= 0 ? language : DEFAULT_LANGUAGE; }

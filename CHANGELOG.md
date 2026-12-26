@@ -1,5 +1,41 @@
 # Changelog
 
+## [1.3.0] - 2026-12-27
+
+### Added
+
+- **Physics sparse keyframes (AE):** Elastic and Bounce curves can be written to After Effects as sparse, editable keyframes placed at meaningful turning points of the motion instead of dense uniform samples, keeping timelines lighter and easier to retime.
+- **Clear Baked (AE):** a dedicated action removes baked keyframes from the selected range in a single undoable UndoGroup, returning the property to clean, hand-placed keys.
+- **Keyboard shortcuts (AE panel):** <kbd>Space</kbd> toggles curve preview, <kbd>R</kbd> reverses the curve, <kbd>S</kbd> smooths redundant anchors, and <kbd>Cmd</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> applies the curve to the selected keyframes. Shortcuts are ignored while typing in a text field or while a dialog is open.
+- **物理曲线稀疏关键帧（AE）：** Elastic 与 Bounce 曲线可按运动中的关键转折点写入稀疏、可继续编辑的关键帧，替代密集的均匀采样，时间轴更轻、更易于重新调速。
+- **清除烘焙（AE）：** 新增 Clear Baked 动作，在单个可撤销的 UndoGroup 中移除选区内的烘焙关键帧，恢复为干净的手动关键帧。
+- **面板快捷键（AE）：** <kbd>Space</kbd> 播放／暂停预览，<kbd>R</kbd> 反向曲线，<kbd>S</kbd> 平滑冗余锚点，<kbd>Cmd</kbd>／<kbd>Ctrl</kbd> + <kbd>Enter</kbd> 应用曲线；文本框输入或弹窗打开时不触发。
+
+### Changed
+
+- **Refined panel craft:** tightened toolbar, status and toast spacing and behavior, clarified control states, and aligned copy across English, 中文, 日本語 and 한국어.
+- **Public documentation:** redesigned the bilingual repository landing pages, hero banner and feature overview for v1.3.0.
+- **面板细节打磨：** 收紧工具栏、状态与通知的间距和交互，明确控件状态，并统一中／英／日／韩四语言文案。
+- **公开文档：** 重新设计双语仓库首页、顶部品牌图与功能概览。
+
+### Fixed
+
+- **Time-stretched and time-reversed layers (AE):** keyframe writes now account for layer stretch and reverse timing so curves land on the intended frames.
+- **Property range clamping (AE):** written values are clamped to a property's minimum and maximum where After Effects defines them, instead of pushing out-of-range values.
+- **Spatial tangent & Orientation safety (AE):** guarded spatial tangents and Orientation properties against unsupported writes, with clear status feedback rather than silent or invalid edits.
+- **时间拉伸与倒放图层（AE）：** 写入关键帧时正确换算图层拉伸与倒放时间，曲线落在预期帧上。
+- **属性范围钳制（AE）：** 在 AE 定义了属性上下限时将写入值钳制在合法范围内，不再写入越界数值。
+- **空间切线与 Orientation 安全（AE）：** 对空间切线与 Orientation（方向）属性增加写入保护，拒绝不受支持的写入并给出明确状态提示。
+
+### Verification
+
+- AE offline & package checks: 3020/3020 pass (2561 JS assertions across 14 suites + 459 Python checks across 4 suites)
+- Installer transaction / resource / layout tests: 35/35 pass (25 core + 10 assets)
+- TouchDesigner offline regressions: 77/77 pass (8 suites)
+- Local macOS CEP install: replaced from the release ZIP, 10/10 panel files verified byte-for-byte against `VeloAE_v1.3.0_macOS_Windows.manifest.json`
+- Real After Effects host checks (macOS): not re-run in an interactive host for this release; prior host coverage is from v1.2.1 on After Effects 2026 (`26.5x89`)
+- Windows After Effects host validation: not claimed
+
 ## 1.2.1 for After Effects — 2026-11-06
 
 ### English

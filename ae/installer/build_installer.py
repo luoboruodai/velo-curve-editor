@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
 from ae.installer.build_payload import build_payload
 from ae.installer.core import VERSION, verify_payload
 from ae.installer.verify_assets import verify_assets
+from ae.tools.build_release import FORBIDDEN
 
 INSTALLER = ROOT / 'ae' / 'installer'
 DIST = ROOT / 'dist'
@@ -80,15 +81,17 @@ def verify_windows_version(executable: Path) -> None:
         raise RuntimeError('Windows version strings differ from the release')
 
 
+def contains_forbidden(data: bytes) -> bool:
+    return FORBIDDEN.search(data.decode('utf-8', errors='ignore')) is not None
+
+
 def verify_public_archive(path: Path) -> None:
-    forbidden = (b'/Users/user/', b'/Users/vibecoding_prj/', b'private/verification', b'.kimi-code', b'ghp_', b'github_pat_', b'BEGIN PRIVATE KEY', b'BEGIN RSA PRIVATE KEY', b'BEGIN OPENSSH PRIVATE KEY')
     if path.suffix == '.zip':
         with zipfile.ZipFile(path) as archive:
             for name in archive.namelist():
-                data = archive.read(name)
-                if any(marker in data for marker in forbidden):
+                if contains_forbidden(name.encode('utf-8')) or contains_forbidden(archive.read(name)):
                     raise RuntimeError(f'Private path or credential-like content in {name}')
-    elif any(marker in path.read_bytes() for marker in forbidden):
+    elif contains_forbidden(path.read_bytes()):
         raise RuntimeError('Private path or credential-like content in executable')
 
 

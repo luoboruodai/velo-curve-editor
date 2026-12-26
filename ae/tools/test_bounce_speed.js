@@ -296,4 +296,87 @@ test('metrics cache reuses samples across geometry changes while updating event 
   assert.deepStrictEqual(counts, { samples: 5, breakpoints: 7 });
 });
 
+function bounceCutoffAnalytic(c, d) {
+  const settle = d * (1 / (1 - c) - 0.5);
+  if (settle <= 1) return settle;
+  const endArg = 1 - (1 - c) * (1 / d + 0.5);
+  if (!(endArg > 0)) return 1;
+  const endK = Math.floor(Math.log(endArg) / Math.log(c) + 1e-12);
+  if (endK < 1) return 1;
+  return Math.min(1, d * ((1 - Math.pow(c, endK)) / (1 - c) - 0.5));
+}
+
+test('bounce settle > 1 cutoff is value-continuous with an exact [1, 0] endpoint', () => {
+  const cases = [
+    [0.95, 1.8], [0.5, 1.2], [0.7, 0.9], [0.9, 0.3], [0.9985003750625235, 0.01],
+    [Math.sqrt(0.999), 0.5], [0.999, 0.05], [0.3, 2], [0.02, 2]
+  ];
+  let interiorCutoffs = 0;
+  cases.forEach(([restitution, bounce_period]) => {
+    const state = model.normalize({ mode: 'bounce', direction: 'out', restitution, bounce_period });
+    const settle = state.bounce_period * (1 / (1 - state.restitution) - 0.5);
+    assert.ok(settle > 1, `settle > 1 for ${restitution}/${bounce_period}`);
+    assert.deepStrictEqual(model.valueAndSpeed(state, 1), [1, 0]);
+    const cutoff = bounceCutoffAnalytic(state.restitution, state.bounce_period);
+    if (cutoff > 0 && cutoff < 1) {
+      interiorCutoffs += 1;
+      const left = model.valueAndSpeed(state, cutoff * (1 - 1e-13));
+      const at = model.valueAndSpeed(state, cutoff);
+      assert.ok(Math.abs(left[0] - at[0]) <= 1e-6, `jump ${Math.abs(left[0] - at[0])} at ${restitution}/${bounce_period}`);
+      assert.deepStrictEqual(at, [1, 0]);
+    }
+    const samples = model.sample(state, 1001);
+    samples.values.forEach((value) => assert.ok(Number.isFinite(value)));
+    samples.speeds.forEach((speed) => assert.ok(Number.isFinite(speed)));
+  });
+  assert.ok(interiorCutoffs >= 6, 'exercised interior cutoffs');
+});
+
+test('bounce with bounce_period 2 and tiny restitution rises continuously instead of collapsing flat', () => {
+  for (let step = 1; step <= 40; step += 1) {
+    const restitution = step / 80;
+    const state = model.normalize({ mode: 'bounce', direction: 'out', restitution, bounce_period: 2 });
+    const settle = 2 * (1 / (1 - state.restitution) - 0.5);
+    assert.ok(settle > 1);
+    // First flight reaches v = 1 at t = d / 2 = 1, so the curve is the parabola 4 * (t / 2)^2 on [0, 1).
+    close(model.valueAndSpeed(state, 0.5)[0], 0.25, 1e-9);
+    close(model.valueAndSpeed(state, 0.25)[0], 0.0625, 1e-9);
+    const samples = model.sample(state, 501);
+    for (let i = 1; i < samples.values.length; i += 1) {
+      assert.ok(samples.values[i] >= samples.values[i - 1] - 1e-12, `monotonic at ${restitution}`);
+    }
+    assert.deepStrictEqual(model.valueAndSpeed(state, 1), [1, 0]);
+  }
+});
+
+test('bounce stays finite when restitution approaches sqrt(0.999) at minimum bounce_period', () => {
+  const nearLimit = Math.sqrt(0.999);
+  [nearLimit, nearLimit - 1e-15, nearLimit - 1e-12, nearLimit - 1e-9, 1, 5].forEach((restitution) => {
+    ['out', 'in', 'inout'].forEach((direction) => {
+      const state = model.normalize({ mode: 'bounce', direction, restitution, bounce_period: 0.0001 });
+      const samples = model.sample(state, 2001);
+      samples.values.forEach((value) => assert.ok(Number.isFinite(value), `value ${restitution}/${direction}`));
+      samples.speeds.forEach((speed) => assert.ok(Number.isFinite(speed), `speed ${restitution}/${direction}`));
+      model.bounceBreakpoints(state, 800).forEach((event) => assert.ok(Number.isFinite(event)));
+      const settle = state.bounce_period * (1 / (1 - state.restitution) - 0.5);
+      [settle - 1e-16, settle * (1 - 1e-15), settle * (1 - 1e-12), settle, 1e-12, 1 - 1e-12].forEach((u) => {
+        const pair = model.valueAndSpeed(state, u);
+        assert.ok(Number.isFinite(pair[0]) && Number.isFinite(pair[1]), `probe ${u}`);
+      });
+    });
+  });
+});
+
+test('bounceBreakpoints reports the exact cutoff where the speed polyline jumps', () => {
+  [[0.95, 1.8], [0.5, 1.2], [0.7, 0.9], [0.9, 0.3], [0.9985003750625235, 0.01]].forEach(([restitution, bounce_period]) => {
+    const state = model.normalize({ mode: 'bounce', direction: 'out', restitution, bounce_period });
+    const events = model.bounceBreakpoints(state, 800);
+    assert.ok(events.length > 0 && events.every((event) => event > 0 && event < 1));
+    const last = events[events.length - 1];
+    close(last, bounceCutoffAnalytic(state.restitution, state.bounce_period), 1e-12);
+    assert.strictEqual(model.valueAndSpeed(state, last)[1], 0);
+    assert.ok(Math.abs(model.valueAndSpeed(state, last - 1e-9)[1]) > 1e-3, 'left speed is non-zero at the reported cutoff');
+  });
+});
+
 console.log(`1..${passed}`);

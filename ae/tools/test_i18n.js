@@ -29,6 +29,60 @@ Object.keys(model.PRESETS).forEach((id) => {
   check(keys.includes(`preset.${id}`), `built-in preset has a centralized label: ${id}`);
 });
 
+function placeholdersOf(text) {
+  const found = [];
+  String(text).replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name) => {
+    if (!found.includes(name)) found.push(name);
+    return match;
+  });
+  return found.sort();
+}
+
+const NEW_V130_KEYS = [
+  'param.stiffness',
+  'param.settle',
+  'param.heavy',
+  'param.firstBounce',
+  'settings.sparseKeys',
+  'settings.sparseKeysHint',
+  'ease.clearBaked',
+  'ease.clearBakedTitle',
+  'status.clearingBaked',
+  'status.clearedBaked',
+  'status.noBakedKeys',
+  'status.applyingPhysics',
+  'status.appliedPhysics',
+  'status.physicsFallbackBake',
+  'error.invalidPhysicsPlan',
+  'shortcut.playPause',
+  'shortcut.reverse',
+  'shortcut.smooth',
+  'shortcut.read',
+  'shortcut.apply'
+];
+NEW_V130_KEYS.forEach((key) => {
+  i18n.LANGUAGES.forEach((language) => {
+    const value = i18n.dictionaries[language][key];
+    check(typeof value === 'string' && value.trim().length > 0, `v1.3.0 key is present and non-empty in ${language}: ${key}`);
+    const rendered = i18n.t(key, {}, language);
+    check(typeof rendered === 'string' && rendered.trim().length > 0 && rendered !== key, `v1.3.0 key resolves via t() in ${language}: ${key}`);
+  });
+});
+keys.forEach((key) => {
+  const expected = JSON.stringify(placeholdersOf(i18n.dictionaries['zh-CN'][key]));
+  i18n.LANGUAGES.forEach((language) => {
+    check(JSON.stringify(placeholdersOf(i18n.dictionaries[language][key])) === expected, `${language} preserves placeholder parity for ${key}`);
+  });
+});
+check(JSON.stringify(placeholdersOf(i18n.dictionaries['zh-CN']['status.clearedBaked'])) === JSON.stringify(['props', 'removed']), 'status.clearedBaked declares {props} and {removed} placeholders');
+check(JSON.stringify(placeholdersOf(i18n.dictionaries['zh-CN']['status.appliedPhysics'])) === JSON.stringify(['keys', 'props']), 'status.appliedPhysics declares {keys} and {props} placeholders');
+i18n.LANGUAGES.forEach((language) => {
+  const cleared = i18n.t('status.clearedBaked', { removed: 12, props: 3 }, language);
+  check(cleared.includes('12') && cleared.includes('3') && !/\{(?:removed|props)\}/.test(cleared), `${language} interpolates status.clearedBaked values`);
+  const applied = i18n.t('status.appliedPhysics', { props: 2, keys: 9 }, language);
+  check(applied.includes('2') && applied.includes('9') && !/\{(?:props|keys)\}/.test(applied), `${language} interpolates status.appliedPhysics values`);
+});
+
 const representative = {
   'zh-CN': {
     'ease.pasteEase': '粘贴缓动',
@@ -108,14 +162,28 @@ check(i18n.presetLabel('linear', '线性') === 'リニア', 'built-in labels can
 check(model.PRESETS.smooth.label === '平滑' && model.PRESETS.linear.label === '线性', 'display translation does not mutate model preset data');
 
 const htmlKeys = [];
-html.replace(/data-i18n(?:-title|-aria-label)?="([^"]+)"/g, (match, key) => {
+html.replace(/data-i18n(?:-title|-aria-label)?=["']([^"']+)["']/g, (match, key) => {
   htmlKeys.push(key);
   return match;
 });
 check(htmlKeys.length >= 70, 'static text, titles, and aria labels use translation markers');
 htmlKeys.forEach((key) => check(keys.includes(key), `HTML translation key exists: ${key}`));
+htmlKeys.forEach((key) => {
+  check(i18n.LANGUAGES.every((language) => typeof i18n.dictionaries[language][key] === 'string' && i18n.dictionaries[language][key].trim().length > 0), `HTML data-i18n* key is non-empty in all locales: ${key}`);
+});
+[
+  'param.stiffness',
+  'param.settle',
+  'param.heavy',
+  'param.firstBounce',
+  'settings.sparseKeys',
+  'ease.clearBaked',
+  'ease.clearBakedTitle'
+].forEach((key) => {
+  check(htmlKeys.includes(key), `index.html binds new v1.3.0 translation key: ${key}`);
+});
 const mainKeys = [];
-main.replace(/'((?:status|error|ease|mode|view|direction|param|preset|settings|action|curve|canvas|preview|speed|group|location|theme|prompt|anchor|color|dialog)\.[A-Za-z0-9_]+)'/g, (match, key) => {
+main.replace(/'((?:status|error|ease|mode|view|direction|param|preset|settings|action|curve|canvas|preview|speed|group|location|theme|prompt|anchor|color|dialog|shortcut)\.[A-Za-z0-9_]+)'/g, (match, key) => {
   mainKeys.push(key);
   return match;
 });

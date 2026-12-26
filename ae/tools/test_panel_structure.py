@@ -19,6 +19,7 @@ def check(condition, message):
 manifest = PANEL / 'CSXS' / 'manifest.xml'
 root = ET.parse(manifest).getroot()
 check(root.attrib['ExtensionBundleId'] == 'com.velo.curveeditor', 'bundle id is stable')
+check(root.attrib['ExtensionBundleVersion'] == '1.3.0' and root.find('./ExtensionList/Extension').attrib['Version'] == '1.3.0', 'manifest bundle and extension versions are 1.3.0')
 main_path = root.findtext('./DispatchInfoList/Extension/DispatchInfo/Resources/MainPath')
 script_path = root.findtext('./DispatchInfoList/Extension/DispatchInfo/Resources/ScriptPath')
 check((PANEL / main_path).is_file(), 'manifest HTML exists')
@@ -46,8 +47,49 @@ for element_id in (
     'colorPreview', 'colorError', 'colorPickerCancel', 'colorPickerApply',
     'multiPointModal', 'multiPointMessage', 'multiPointClose', 'multiPointCancel', 'multiPointSwitch',
     'statusText', 'healthDot',
+    'stiffSlider', 'settleSlider', 'heavySlider', 'firstBounceSlider', 'sparseKeysToggle', 'clearBakedBtn',
 ):
     check(re.search(rf'id="{element_id}"', html) is not None, f'control id: {element_id}')
+
+
+class PanelHTMLAudit(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.ids = []
+        self._buttons = []
+        self.unlabelled_buttons = []
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if 'id' in attributes:
+            self.ids.append(attributes['id'])
+        if tag == 'button':
+            self._buttons.append({'attrs': attributes, 'text': [], 'svg_depth': 0})
+        elif self._buttons and tag == 'svg':
+            self._buttons[-1]['svg_depth'] += 1
+
+    def handle_endtag(self, tag):
+        if tag == 'button' and self._buttons:
+            button = self._buttons.pop()
+            attrs = button['attrs']
+            has_text = bool(''.join(button['text']).strip())
+            has_label = bool((attrs.get('aria-label') or '').strip() or (attrs.get('data-i18n-aria-label') or '').strip())
+            if not (has_text or has_label):
+                self.unlabelled_buttons.append(attrs.get('id') or attrs.get('class') or f'line {self.getpos()[0]}')
+        elif tag == 'svg' and self._buttons:
+            self._buttons[-1]['svg_depth'] = max(0, self._buttons[-1]['svg_depth'] - 1)
+
+    def handle_data(self, data):
+        if self._buttons and not self._buttons[-1]['svg_depth']:
+            self._buttons[-1]['text'].append(data)
+
+
+audit = PanelHTMLAudit()
+audit.feed(html)
+audit.close()
+duplicate_ids = sorted({value for value in audit.ids if audit.ids.count(value) > 1})
+check(not duplicate_ids, f'index.html has no duplicate id attributes: {duplicate_ids}')
+check(not audit.unlabelled_buttons, f'every button has visible text or an aria-label/data-i18n-aria-label: {audit.unlabelled_buttons}')
 
 check(re.search(r'id="settingsModal"[^>]*\bhidden\b', html) is not None, 'settings modal starts outside layout and hit testing')
 check(re.search(r'id="previewCanvas"[^>]*aria-hidden="true"', html) is not None, 'preview overlay is noninteractive')
@@ -148,6 +190,9 @@ check(language_select is not None, 'language select exists in interface settings
 for value, label in (('zh-CN', '中文'), ('en', 'English'), ('ja', '日本語'), ('ko', '한국어')):
     check(f'<option value="{value}">{label}</option>' in language_select.group(1), f'native language option: {value}')
 check(html.index('js/i18n.js') < html.index('js/main.js'), 'i18n module loads before main.js')
+physics_script = html.find('src="js/physics-plan.js"')
+main_script = html.find('src="js/main.js"')
+check(physics_script != -1 and main_script != -1 and physics_script < main_script, 'physics planner loads before main.js')
 i18n = (PANEL / 'js' / 'i18n.js').read_text(encoding='utf-8')
 check('window.VeloI18n' not in i18n or 'root.VeloI18n = api' in i18n, 'i18n public API is exposed')
 check('MutationObserver' not in i18n + main and 'setInterval' not in i18n + main, 'language updates use no observer or polling')
@@ -157,8 +202,16 @@ check("ui.language.addEventListener('change'" in main and 'applyLanguage(setting
 check('renderStatus();' in main and 'updateEaseBuffer();' in main and 'renderPresetList();' in main, 'language refresh covers status, counts, and presets')
 
 jsx = (PANEL / 'jsx' / 'hostscript.jsx').read_text(encoding='utf-8')
-for name in ('ping', 'inspect', 'readCurve', 'apply', 'exportPresetFile', 'easeCopyCopy', 'easeCopyPaste', 'passthrough', 'stringify', 'beginUndoGroup', 'endUndoGroup', 'setTemporalEaseAtKey', 'setValueAtTime'):
+check(re.search(r'var VERSION = "1\.3\.0"', jsx) is not None, 'host script VERSION is 1.3.0')
+for name in ('ping', 'inspect', 'readCurve', 'apply', 'applyPhysics', 'clearBaked', 'exportPresetFile', 'easeCopyCopy', 'easeCopyPaste', 'passthrough', 'stringify', 'beginUndoGroup', 'endUndoGroup', 'setTemporalEaseAtKey', 'setValueAtTime'):
     check(name in jsx, f'host capability: {name}')
+exports = re.search(r'return\s*\{([^}]*)\};\s*\}\(\)\);', jsx)
+check(exports is not None, 'host JSX exposes a single VeloAE export object')
+for name in ('applyPhysics', 'clearBaked'):
+    check(f'function {name}(' in jsx, f'host function defined: {name}')
+    check(exports is not None and re.search(rf'\b{name}\s*:', exports.group(1)) is not None, f'host export: {name}')
+for label, pattern in (('const ', r'\bconst\s'), ('let ', r'\blet\s'), ('=>', r'=>'), ('Math.hypot', r'Math\.hypot'), ('Array.isArray', r'Array\.isArray')):
+    check(re.search(pattern, jsx) is None, f'host JSX stays ES3-compatible (no {label})')
 check('File.saveDialog' in jsx and 'file.fsName' in jsx, 'native export returns the user-selected save path')
 check('cancelled: true' in jsx and 'file.write(payload)' in jsx, 'native export distinguishes cancellation from an actual file write')
 check('function validNativeSegments' in jsx and 'function applyMulti' in jsx and 'function easeSideFor' in jsx, 'multi-anchor Apply writes per-dimension native temporal easing')
@@ -201,6 +254,8 @@ for token in ('#323232', '#222222', '#4a4a4a', '#0078d4', '#2a2a2a'):
 check('border-radius: 4px' in css, 'rounded controls exist')
 check('border-radius: 8px' in css, 'rounded settings panel exists')
 check('prefers-reduced-motion' in css, 'reduced motion is respected')
+check(re.search(r'@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)', css) is not None, 'stylesheet declares a prefers-reduced-motion media block')
+check(re.search(r'font-variant-numeric\s*:\s*tabular-nums', css) is not None, 'numeric readouts use tabular figures')
 check('display: grid; grid-template-columns: repeat(2, var(--preset-box-size));' in css, 'preset list is an explicit two-column grid')
 check('aspect-ratio: 1;' in css and css.count('display: flex; flex-wrap: nowrap;') >= 2, 'square preset cards preserve horizontal layouts')
 check('flex: 0 0 var(--preset-box-size); width: var(--preset-box-size); height: var(--preset-box-size);' in css, 'top and bottom cards cannot shrink')
@@ -208,5 +263,15 @@ check('.app-container:not(.compact-mode) .preset-item { flex: 0 0 var(--preset-b
 check('box-shadow: 0 0 4px var(--accent-soft);' in css, 'selected glow follows the active theme')
 check('#applyBtn:hover { background: var(--btn-active-hover-bg); }' in css, 'apply hover follows the active theme')
 check('.settings-button-row > button.theme-choice { flex: 1 1 0; min-width: 0; white-space: nowrap; }' in css, 'three quick themes share one equal-width row without wrapping')
+
+# `T Ease` uses a letter boundary so legitimate identifiers like `out ease` or `let easeBuffer` are not flagged.
+PANEL_PRIVACY = re.compile(r'/Users/|motiontoolbox|easeline|(?<![A-Za-z])t\s+ease(?![A-Za-z])', re.IGNORECASE)
+leaks = []
+for path in sorted(PANEL.rglob('*')):
+    if path.is_file():
+        match = PANEL_PRIVACY.search(path.read_text(encoding='utf-8', errors='ignore'))
+        if match:
+            leaks.append(f'{path.relative_to(PANEL)}: {match.group(0)!r}')
+check(not leaks, f'no panel file leaks private paths or reference-product identifiers: {leaks}')
 
 print(f'1..{checks}')

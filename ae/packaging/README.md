@@ -1,4 +1,4 @@
-# Velo 1.2.1 · AE 曲线编辑器
+# Velo 1.3.0 · AE 曲线编辑器
 
 [English](README.en.md)
 
@@ -63,7 +63,7 @@ reg add "HKCU\Software\Adobe\CSXS.7" /v PlayerDebugMode /t REG_SZ /d 1 /f
 3. 调整曲线或选择预设；Bezier 可切换值／速度视图，再点击 `Apply`。
 4. 一次 AE 撤销即可恢复本次应用前的状态。
 
-支持多段保形插点与删除、切线吸附、整体平滑、多属性应用、EaseCopy、预设排序／导入／导出、主题与四语言界面。标量和等长数值数组的多段 Bezier 默认按可见锚点写入原生关键帧与 Temporal Ease，不再整段烘焙；含保形隐藏节点的可见区段使用明确报告的形状保留采样。共享 Position 等空间属性的负速度会被 AE 钳为零，这类情况也使用局部形状保留采样，不冒充原生负速度。Elastic／Bounce 和旧单段数组路径继续使用采样关键帧。
+支持多段保形插点与删除、切线吸附、整体平滑、多属性应用、EaseCopy、预设排序／导入／导出、主题与四语言界面。标量和等长数值数组的多段 Bezier 默认按可见锚点写入原生关键帧与 Temporal Ease，不再整段烘焙；含保形隐藏节点的可见区段使用明确报告的形状保留采样。共享 Position 等空间属性的负速度会被 AE 钳为零，这类情况也使用局部形状保留采样，不冒充原生负速度。Elastic／Bounce 在 1.3.0 起默认写入稀疏物理关键帧（仅极值点，带真实切线），可在 `设置 → 图表 → 物理稀疏关键帧` 关闭；跨度不足两帧或无法规划时自动回退为采样关键帧。Velo 生成的中间帧带有专用标签，可用 EaseCopy 区的“清除烘焙”一键移除，不会误删你自己的关键帧。旧单段数组路径继续使用采样关键帧。
 
 ## 验证与平台边界
 
@@ -76,7 +76,7 @@ reg add "HKCU\Software\Adobe\CSXS.7" /v PlayerDebugMode /t REG_SZ /d 1 /f
 
 以下链接需要联网；安装和基本使用不需要联网。
 
-- [v1.2.1 发布说明与校验值](https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.2.1)
-- [中文完整说明](https://github.com/luoboruodai/velo-curve-editor/blob/v1.2.1/README.zh-CN.md)
+- [v1.3.0 发布说明与校验值](https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.3.0)
+- [中文完整说明](https://github.com/luoboruodai/velo-curve-editor/blob/v1.3.0/README.zh-CN.md)
 - [English guide](README.en.md)
 - [第三方声明](THIRD_PARTY_NOTICES.md)

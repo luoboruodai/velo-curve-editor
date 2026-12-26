@@ -1,5 +1,9 @@
 # Velo — Native TouchDesigner Curve Editor
 
+**English** · [简体中文](README_CN.md)
+
+> Looking for the **After Effects CEP panel (v1.3.0)** or the project overview? Start at the main [README](README.md) · [中文首页](README.zh-CN.md). This page documents the separate TouchDesigner native COMP (v1.1.0).
+
 Velo is a native TouchDesigner COMP for **Bezier, Elastic and Bounce** curve editing. It is built with native Panel, Text, Button, Script CHOP, Script SOP, Geometry and Render TOP nodes—no WebRender, HTML browser, external frontend runtime or TD global-theme changes.
 
 ![Velo main interface](docs/images/velo-main.png)
@@ -41,7 +45,7 @@ Velo is a native TouchDesigner COMP for **Bezier, Elastic and Bounce** curve edi
 2. Unzip it and drag `Velo.tox` into your TouchDesigner network.
 3. Connect the first CHOP output to the downstream node that needs the fade signal.
 
-`Velo_Demo.tox` is an identical evaluation copy of the same component; it is not a reduced or differently featured build.
+`Velo_Demo.tox` is an identical evaluation copy of the same component; it is not a reduced or differently featured build. A one-click TouchDesigner installer is not included yet.
 
 ## Output and compatibility
 
@@ -66,6 +70,6 @@ for test in tools/test_*.py; do python3 "$test"; done
 bash tools/build_tox.sh
 ```
 
-The release contains 69 passing offline regressions, repeated deterministic builds and native TouchDesigner checks. The keyframe export test covers the real settings action, Animation COMP, `fade` channel and editable `keys` table; it does not claim separate manual-drag verification inside Animation Editor.
+The v1.1.0 TouchDesigner release contains 69 passing offline regressions, repeated deterministic builds and native TouchDesigner checks. The keyframe export test covers the real settings action, Animation COMP, `fade` channel and editable `keys` table; it does not claim separate manual-drag verification inside Animation Editor.
 
-See [Verification](docs/VERIFICATION.md), [Changelog](CHANGELOG.md) and [Release Notes](docs/RELEASE_NOTES.md). Future maintainers can start with [AGENTS.md](AGENTS.md) and [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+See [Verification](docs/VERIFICATION.md), [Changelog](CHANGELOG.md) and [TouchDesigner Release Notes](docs/RELEASE_NOTES.md).

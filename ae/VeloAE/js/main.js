@@ -22,8 +22,11 @@
     viewGroup: $('viewGroup'), contextMenu: $('presetContextMenu'), presetHide: $('presetHideBtn'), presetDelete: $('presetDeleteBtn'),
     anchorMenu: $('anchorContextMenu'), anchorSmooth: $('anchorSmoothBtn'), anchorPreserveDelete: $('anchorPreserveDeleteBtn'), anchorDelete: $('anchorDeleteBtn'), snapHint: $('tangentSnapHint'),
     easeCount: $('easeCopyCount'), easeCopy: $('easeCopyCopyBtn'), easePaste: $('easeCopyEaseBtn'), valuePaste: $('easeCopyValueBtn'),
-    easePass: $('easeCopyPassBtn'), easeClear: $('easeCopyClearBtn'),
+    easePass: $('easeCopyPassBtn'), easeClear: $('easeCopyClearBtn'), clearBaked: $('clearBakedBtn'),
     ampValue: $('ampValue'), freqValue: $('freqValue'), corValue: $('corValue'), periodValue: $('periodValue'),
+    stiff: $('stiffSlider'), settle: $('settleSlider'), heavy: $('heavySlider'), firstBounce: $('firstBounceSlider'),
+    stiffValue: $('stiffValue'), settleValue: $('settleValue'), heavyValue: $('heavyValue'), firstBounceValue: $('firstBounceValue'),
+    sparseKeys: $('sparseKeysToggle'),
     preview: $('previewCanvas'), previewPlay: $('previewPlayBtn'), previewDuration: $('previewDuration'),
     doneSettings: $('doneSettingsBtn'), importPresets: $('importPresetsBtn'), exportPresets: $('exportPresetsBtn'), presetFile: $('presetFileInput'), exportPath: $('presetExportPath'),
     themeColor: $('themeColor'), themeBackground: $('themeBackground'), themeHandles: $('themeHandles'),
@@ -41,16 +44,18 @@
   const DEFAULT_SETTINGS = {
     compact: false, location: 'right', language: 'zh-CN', showSpeed: true, autoInspect: true, presetSize: 80, reduceMotion: false,
     themeColor: '#4a90e2', themeBackground: '#222222', themeHandles: '#dcdcdc',
-    gridX: 4, gridY: 4, precision: 300, speedStrength: 0.28
+    gridX: 4, gridY: 4, precision: 300, speedStrength: 0.28, sparse_keys: true
   };
   let state = model.normalize({});
   let settings = loadSettings();
   let settingsSaveTimer = null;
+  let hostInspection = null;
+  let clearBakedBusy = false;
   let preview = { playing: true, time: 0, duration: 2, frame: 0, lastTime: null, lastDraw: 0, u: 0, lastPaintKey: null, resumeAfterMotion: false };
   let drag = null;
   let resizeDrag = null;
   let statusTimer = null;
-  let currentStatus = { key: 'status.ready', params: {}, isError: false };
+  let currentStatus = { key: 'status.ready', params: {}, isError: false, warnings: [], notices: [] };
   let controlTextKey = '';
   let selectedPresetId = 'smooth';
   let editView = 'value';
@@ -83,6 +88,7 @@
     result.location = ['right', 'left', 'top', 'bottom'].includes(result.location) ? result.location : 'right';
     result.language = i18n.normalizeLanguage(result.language);
     ['compact', 'showSpeed', 'autoInspect', 'reduceMotion'].forEach((key) => { result[key] = Boolean(result[key]); });
+    result.sparse_keys = typeof stored.sparse_keys === 'boolean' ? stored.sparse_keys : DEFAULT_SETTINGS.sparse_keys;
     result.presetSize = model.clamp(Number(result.presetSize) || 80, 40, 104);
     result.gridX = Math.round(model.clamp(Number(result.gridX) || 4, 1, 20));
     result.gridY = Math.round(model.clamp(Number(result.gridY) || 4, 1, 20));
@@ -131,9 +137,35 @@
 
   function statusHealth() {
     if (currentStatus.isError) return 'error';
-    if (['status.inspecting', 'status.reading', 'status.applying'].includes(currentStatus.key)) return 'busy';
-    if (['status.pointTooClose', 'status.pointLimit', 'status.multiPointUnavailable', 'status.browserPreview', 'status.browserNoWrite', 'status.inspectUnavailable', 'status.inspectUnavailableSkipped', 'status.readDeferred', 'status.readAdjusted', 'status.appliedMixed'].includes(currentStatus.key)) return 'warning';
+    if (['status.inspecting', 'status.reading', 'status.applying', 'status.applyingPhysics', 'status.clearingBaked'].includes(currentStatus.key)) return 'busy';
+    if (Array.isArray(currentStatus.warnings) && currentStatus.warnings.length) return 'warning';
+    if (['status.pointTooClose', 'status.pointLimit', 'status.multiPointUnavailable', 'status.browserPreview', 'status.browserNoWrite', 'status.inspectUnavailable', 'status.inspectUnavailableSkipped', 'status.readDeferred', 'status.readAdjusted', 'status.appliedMixed', 'status.physicsFallbackBake', 'status.noBakedKeys'].includes(currentStatus.key)) return 'warning';
     return 'ready';
+  }
+
+  function normalizeNoticeList(value) {
+    if (!Array.isArray(value)) return [];
+    const out = [];
+    value.forEach((entry) => {
+      let text = '';
+      if (typeof entry === 'string') text = entry.trim();
+      else if (entry && typeof entry === 'object') {
+        const reason = typeof entry.reason === 'string' ? entry.reason.trim()
+          : (typeof entry.message === 'string' ? entry.message.trim() : '');
+        const prop = typeof entry.property === 'string' ? entry.property.trim() : '';
+        text = prop && reason ? `${prop}: ${reason}` : (reason || prop);
+      }
+      if (text) out.push(text);
+    });
+    return out;
+  }
+
+  function hostWarnings(result) {
+    return result && typeof result === 'object' ? normalizeNoticeList(result.warnings) : [];
+  }
+
+  function hostNotices(result) {
+    return result && typeof result === 'object' ? normalizeNoticeList(result.skipped) : [];
   }
 
   function renderStatus() {
@@ -142,7 +174,12 @@
       const value = currentStatus.params[key];
       params[key] = value && typeof value === 'object' && value.key ? i18n.t(value.key, value.params) : value;
     });
-    const text = i18n.t(currentStatus.key, params);
+    const baseText = i18n.t(currentStatus.key, params);
+    const extra = [
+      ...(Array.isArray(currentStatus.warnings) ? currentStatus.warnings : []),
+      ...(Array.isArray(currentStatus.notices) ? currentStatus.notices : [])
+    ];
+    const text = extra.length ? `${baseText} · ${extra.join(' · ')}` : baseText;
     const health = statusHealth();
     const compactKey = currentStatus.key === 'status.ready'
       ? 'status.ready'
@@ -183,7 +220,7 @@
     toastClosing = false;
     ui.toast.classList.remove('visible', 'closing');
     ui.toast.hidden = true;
-    currentStatus = { key: 'status.ready', params: {}, isError: false };
+    currentStatus = { key: 'status.ready', params: {}, isError: false, warnings: [], notices: [] };
     renderStatus();
   }
 
@@ -201,10 +238,12 @@
     toastCloseTimer = setTimeout(finishToastClose, 160);
   }
 
-  function showStatus(key, params, isError) {
+  function showStatus(key, params, isError, hostDetail) {
     clearTimeout(statusTimer);
     statusTimer = null;
-    currentStatus = { key, params: params || {}, isError: Boolean(isError) };
+    const warnings = hostDetail && Array.isArray(hostDetail.warnings) ? hostDetail.warnings : [];
+    const notices = hostDetail && Array.isArray(hostDetail.notices) ? hostDetail.notices : [];
+    currentStatus = { key, params: params || {}, isError: Boolean(isError), warnings, notices };
     if (key === 'status.ready') {
       if (toastOpen) closeToast();
       else renderStatus();
@@ -256,17 +295,84 @@
     if (element.style.getPropertyValue(property) !== value) element.style.setProperty(property, value);
   }
   function setValue(element, value) {
+    if (!element) return;
     const text = String(value);
     if (element.value !== text) element.value = text;
   }
   function setChecked(element, value) {
-    if (element.checked !== value) element.checked = value;
+    if (!element) return;
+    const checked = Boolean(value);
+    if (element.checked !== checked) element.checked = checked;
   }
   function token(name) { return getComputedStyle(ui.app).getPropertyValue(name).trim(); }
   function mixColor(background, accent, amount) {
     function rgb(hex) { return [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16)); }
     const a = rgb(background), b = rgb(accent);
     return `rgb(${a.map((value, index) => Math.round(value + (b[index] - value) * amount)).join(',')})`;
+  }
+
+  const PHYSICS_PREVIEW_FRAMES = 60;
+
+  function physicsScalar(curveState, key) {
+    const fallback = Object.prototype.hasOwnProperty.call(model.DEFAULTS, key) ? model.DEFAULTS[key] : 0.5;
+    const raw = curveState && curveState[key] !== undefined ? curveState[key] : fallback;
+    const value = Number(raw);
+    return model.clamp(Number.isFinite(value) ? value : fallback, 0, 1);
+  }
+
+  function formatDecimal2(value) {
+    const number = Number(value);
+    return (Number.isFinite(number) ? number : 0.5).toFixed(2);
+  }
+
+  function sparseKeysEnabled() {
+    return settings.sparse_keys !== false;
+  }
+
+  function overlaySpanFrames() {
+    const frames = resolvePlanFrames(hostInspection, preview.duration);
+    return frames !== null && frames >= 2 ? frames : PHYSICS_PREVIEW_FRAMES;
+  }
+
+  function physicsOverlayKeys(curveState, dtFrames) {
+    if (!curveState || (curveState.mode !== 'elastic' && curveState.mode !== 'bounce')) return [];
+    if (!sparseKeysEnabled()) return [];
+    const plan = physicsPlanFor(curveState, dtFrames);
+    if (physicsPlanState(plan) !== 'ready') return [];
+    return plan.keys.filter((key) => key.t >= 0 && key.t <= dtFrames);
+  }
+
+  function drawPhysicsOverlay(ctx, metrics) {
+    if (state.mode !== 'elastic' && state.mode !== 'bounce') return;
+    if (!sparseKeysEnabled()) return;
+    if (settings.compact || metrics.width < 120 || metrics.height < 90) return;
+    const dtFrames = overlaySpanFrames();
+    const keys = physicsOverlayKeys(state, dtFrames);
+    if (!keys.length) return;
+    const reduced = multiPointReducedMotion();
+    const radius = reduced ? 2.6 : 3.4;
+    const fill = mixColor(settings.themeBackground, settings.themeColor, reduced ? 0.35 : 0.55);
+    const stroke = mixColor(settings.themeBackground, settings.themeHandles, 0.45);
+    ctx.save();
+    keys.forEach((key) => {
+      const x = metrics.left + (key.t / dtFrames) * metrics.width;
+      const y = toY(key.v, metrics.valueRange, metrics);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      if (x < metrics.left - 1 || x > metrics.left + metrics.width + 1) return;
+      if (y < metrics.top - 1 || y > metrics.top + metrics.height + 1) return;
+      ctx.beginPath();
+      ctx.moveTo(x, y - radius);
+      ctx.lineTo(x + radius, y);
+      ctx.lineTo(x, y + radius);
+      ctx.lineTo(x - radius, y);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    });
+    ctx.restore();
   }
 
   function displayRange(data, required) {
@@ -602,6 +708,7 @@
     ctx.fillStyle = settings.themeBackground;
     ctx.fillRect(0, 0, metrics.rect.width, metrics.rect.height);
     drawGrid(ctx, metrics);
+    drawPhysicsOverlay(ctx, metrics);
     const speedView = state.mode === 'bezier' && editView === 'speed';
     if (speedView) {
       drawSamples(ctx, metrics.samples.values, mixColor(settings.themeBackground, settings.themeColor, 0.2), 1.1, metrics, false);
@@ -756,6 +863,7 @@
   function updateControls() {
     state = model.normalize(state);
     state.precision = settings.precision;
+    state.sparse_keys = settings.sparse_keys;
     updateAnchorLayout();
     updateControlText();
     document.querySelectorAll('.mode-btn').forEach((button) => {
@@ -775,6 +883,18 @@
     setValue(ui.freqValue, state.frequency.toFixed(2));
     setValue(ui.corValue, state.restitution.toFixed(2));
     setValue(ui.periodValue, state.bounce_period.toFixed(2));
+    const stiff = physicsScalar(state, 'stiff');
+    const settle = physicsScalar(state, 'settle');
+    const heavy = physicsScalar(state, 'heavy');
+    const firstBounce = physicsScalar(state, 'first_bounce');
+    setValue(ui.stiff, Math.round(stiff * 100));
+    setValue(ui.settle, Math.round(settle * 100));
+    setValue(ui.heavy, Math.round(heavy * 100));
+    setValue(ui.firstBounce, Math.round(firstBounce * 100));
+    setValue(ui.stiffValue, formatDecimal2(stiff));
+    setValue(ui.settleValue, formatDecimal2(settle));
+    setValue(ui.heavyValue, formatDecimal2(heavy));
+    setValue(ui.firstBounceValue, formatDecimal2(firstBounce));
     const jsonText = stateText();
     if (ui.json.value !== jsonText) ui.json.value = jsonText;
     ui.speedInfo.hidden = true;
@@ -797,6 +917,7 @@
     setChecked(ui.speed, settings.showSpeed);
     setChecked(ui.autoInspect, settings.autoInspect);
     setChecked(ui.motion, settings.reduceMotion);
+    setChecked(ui.sparseKeys, settings.sparse_keys);
     setValue(ui.presetSize, settings.presetSize);
     setValue(ui.presetSizeValue, settings.presetSize);
     setValue(ui.themeColor, settings.themeColor);
@@ -960,9 +1081,8 @@
         contextPresetId = entry.id;
         ui.presetHide.hidden = !model.PRESETS[entry.id];
         ui.presetDelete.hidden = Boolean(model.PRESETS[entry.id]);
-        ui.contextMenu.style.left = `${Math.min(event.clientX, window.innerWidth - 150)}px`;
-        ui.contextMenu.style.top = `${Math.min(event.clientY, window.innerHeight - 90)}px`;
-        ui.contextMenu.hidden = false;
+        closeAnchorMenu();
+        placeContextMenu(ui.contextMenu, event.clientX, event.clientY, { width: 150, height: 90 });
       });
       if (window.CSInterface) button.addEventListener('pointerdown', (event) => startPresetPointerDrag(event, entry, button, entries));
       button.addEventListener('dragstart', (event) => {
@@ -996,11 +1116,22 @@
     showStatus('status.preset', { label });
   }
 
+  // ExtendScript's ES3 parser treats raw U+2028 / U+2029 as line terminators, which breaks any
+  // string literal carrying them (preset names, property names). Escape them everywhere a script
+  // is serialized or dispatched; the escape is idempotent so double-passing never corrupts text.
+  function escapeScriptText(text) {
+    return String(text).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  }
+
+  function scriptJson(value, space) {
+    return escapeScriptText(JSON.stringify(value, null, space));
+  }
+
   function hostCall(script) {
     return new Promise((resolve, reject) => {
       if (!window.CSInterface) { resolve(null); return; }
       const cs = new window.CSInterface();
-      cs.evalScript(script, (result) => {
+      cs.evalScript(escapeScriptText(script), (result) => {
         if (result === undefined || result === null || result === '') { reject(translatedError('error.emptyHostResult')); return; }
         try { resolve(JSON.parse(result)); } catch (error) { reject(translatedError('error.invalidHostResponse', { detail: String(result).slice(0, 240) })); }
       });
@@ -1017,10 +1148,169 @@
         ? (skipped ? 'status.inspectReadySkipped' : 'status.inspectReady')
         : (skipped ? 'status.inspectUnavailableSkipped' : 'status.inspectUnavailable');
       showStatus(key, { propertyCount: result.propertyCount, segmentCount: result.segmentCount, skipped }, !result.canApply);
+      hostInspection = result;
+      requestDraw();
       return result;
     } catch (error) {
+      hostInspection = null;
+      requestDraw();
       showError(error, 'error.inspect');
       return null;
+    }
+  }
+
+  function inspectionDurationSec(inspection) {
+    if (!inspection || typeof inspection !== 'object') return null;
+    const direct = [inspection.durationSec, inspection.duration, inspection.spanSec, inspection.span];
+    for (let i = 0; i < direct.length; i += 1) {
+      if (Number.isFinite(direct[i]) && direct[i] > 0) return direct[i];
+    }
+    if (Number.isFinite(inspection.startTime) && Number.isFinite(inspection.endTime) && inspection.endTime > inspection.startTime) {
+      return inspection.endTime - inspection.startTime;
+    }
+    const properties = Array.isArray(inspection.properties) ? inspection.properties : [];
+    let longest = null;
+    properties.forEach((prop) => {
+      if (!prop || typeof prop !== 'object') return;
+      let value = null;
+      const candidates = [prop.durationSec, prop.duration, prop.spanSec, prop.span];
+      for (let i = 0; i < candidates.length; i += 1) {
+        if (Number.isFinite(candidates[i]) && candidates[i] > 0) { value = candidates[i]; break; }
+      }
+      if (value === null && Number.isFinite(prop.startTime) && Number.isFinite(prop.endTime) && prop.endTime > prop.startTime) {
+        value = prop.endTime - prop.startTime;
+      }
+      if (value !== null && (longest === null || value > longest)) longest = value;
+    });
+    return longest;
+  }
+
+  function inspectionSpanFrames(inspection) {
+    if (!inspection || typeof inspection !== 'object') return null;
+    const directFrames = [inspection.dtFrames, inspection.spanFrames, inspection.frames];
+    for (let i = 0; i < directFrames.length; i += 1) {
+      if (Number.isFinite(directFrames[i]) && directFrames[i] > 0) return Math.round(directFrames[i]);
+    }
+    const properties = Array.isArray(inspection.properties) ? inspection.properties : [];
+    let longestFrames = null;
+    properties.forEach((prop) => {
+      if (!prop || typeof prop !== 'object') return;
+      const candidates = [prop.dtFrames, prop.spanFrames, prop.frames];
+      for (let i = 0; i < candidates.length; i += 1) {
+        if (Number.isFinite(candidates[i]) && candidates[i] > 0) {
+          if (longestFrames === null || candidates[i] > longestFrames) longestFrames = candidates[i];
+          break;
+        }
+      }
+    });
+    if (longestFrames !== null) return Math.round(longestFrames);
+    const fps = Number.isFinite(inspection.fps) && inspection.fps > 0
+      ? inspection.fps
+      : (Number.isFinite(inspection.frameDuration) && inspection.frameDuration > 0 ? 1 / inspection.frameDuration : null);
+    const durationSec = inspectionDurationSec(inspection);
+    if (fps === null || durationSec === null) return null;
+    const frames = Math.round(durationSec * fps);
+    return frames > 0 ? frames : null;
+  }
+
+  // VeloPhysics plans in normalized time and VeloAE.applyPhysics rescales the plan onto
+  // each real segment span, so when inspect() reports fps without a selection duration we
+  // plan at the preview span in comp frames instead of giving up on sparse keys.
+  function resolvePlanFrames(inspection, fallbackSec) {
+    const exact = inspectionSpanFrames(inspection);
+    if (exact !== null) return exact;
+    if (!inspection || typeof inspection !== 'object') return null;
+    const fps = Number.isFinite(inspection.fps) && inspection.fps > 0
+      ? inspection.fps
+      : (Number.isFinite(inspection.frameDuration) && inspection.frameDuration > 0 ? 1 / inspection.frameDuration : null);
+    if (fps === null) return null;
+    const seconds = Number.isFinite(fallbackSec) && fallbackSec > 0 ? fallbackSec : 2;
+    const frames = Math.round(seconds * fps);
+    return frames >= 2 ? frames : 2;
+  }
+
+  function physicsPlanFor(curveState, dtFrames) {
+    if (!curveState || (curveState.mode !== 'elastic' && curveState.mode !== 'bounce')) return null;
+    const frames = Math.round(Number(dtFrames));
+    if (!Number.isFinite(frames) || frames < 2) return null;
+    if (typeof model.physicsPlan === 'function') return model.physicsPlan(curveState, frames);
+    const physics = window.VeloPhysics;
+    if (!physics || typeof physics.plan !== 'function') return null;
+    const params = typeof model.toPhysicsParams === 'function'
+      ? model.toPhysicsParams(curveState)
+      : {
+        direction: curveState.direction,
+        amplitude: curveState.elastic_gain,
+        frequency: curveState.frequency,
+        decay: curveState.decay,
+        stiff: physicsScalar(curveState, 'stiff'),
+        settle: physicsScalar(curveState, 'settle'),
+        restitution: curveState.restitution,
+        period: curveState.bounce_period,
+        heavy: physicsScalar(curveState, 'heavy'),
+        first_bounce: physicsScalar(curveState, 'first_bounce')
+      };
+    return physics.plan(curveState.mode, 1, frames, params);
+  }
+
+  function validHandlePair(pair) {
+    return Array.isArray(pair) && pair.length === 2 && Number.isFinite(pair[0]) && Number.isFinite(pair[1]);
+  }
+
+  function physicsPlanState(plan) {
+    if (!plan || typeof plan !== 'object' || !Array.isArray(plan.keys) || plan.keys.length === 0) return 'empty';
+    if (plan.keys.length > 64) return 'invalid';
+    if (!validHandlePair(plan.start) || !validHandlePair(plan.end)) return 'invalid';
+    let previous = -Infinity;
+    for (let i = 0; i < plan.keys.length; i += 1) {
+      const key = plan.keys[i];
+      if (!key || typeof key !== 'object' || !Number.isFinite(key.t) || !Number.isFinite(key.v)) return 'invalid';
+      if (!(key.t > previous)) return 'invalid';
+      if (!validHandlePair(key.hl) || !validHandlePair(key.hr)) return 'invalid';
+      previous = key.t;
+    }
+    return 'ready';
+  }
+
+  // Returns false when the installed host script has no VeloAE.applyPhysics so the caller
+  // can fall back to dense baking instead of surfacing a raw ExtendScript error.
+  async function applyPhysicsPlan(plan, dtFrames) {
+    showStatus('status.applyingPhysics');
+    let result;
+    try {
+      result = await hostCall(`VeloAE.applyPhysics(${scriptJson({ plan, dtFrames })})`);
+    } catch (error) {
+      if (/applyPhysics/i.test(String(error && error.message))) return false;
+      throw error;
+    }
+    if (!result) { showStatus('status.browserNoWrite'); return true; }
+    if (!result.ok) {
+      const message = String(result.error || '');
+      if (/applyPhysics/i.test(message) && /undefined|not a function|missing/i.test(message)) return false;
+      throw result.error ? new Error(result.error) : translatedError('error.invalidPhysicsPlan');
+    }
+    showStatus('status.appliedPhysics', { props: result.propertyCount, keys: result.createdKeys }, false, { warnings: hostWarnings(result), notices: hostNotices(result) });
+    return true;
+  }
+
+  async function clearBakedKeys() {
+    if (clearBakedBusy) return;
+    clearBakedBusy = true;
+    if (ui.clearBaked) ui.clearBaked.disabled = true;
+    showStatus('status.clearingBaked');
+    try {
+      const result = await hostCall('VeloAE.clearBaked()');
+      if (!result) { showStatus('status.browserNoWrite', {}, true); return; }
+      if (!result.ok) throw result.error ? new Error(result.error) : translatedError('error.applyFailed');
+      const removed = Number.isFinite(result.removed) ? result.removed : 0;
+      const props = Number.isFinite(result.propertyCount) ? result.propertyCount : 0;
+      if (removed > 0) showStatus('status.clearedBaked', { removed, props });
+      else showStatus('status.noBakedKeys');
+    } catch (error) {
+      showError(error, 'error.apply');
+    } finally {
+      clearBakedBusy = false;
+      if (ui.clearBaked) ui.clearBaked.disabled = false;
     }
   }
 
@@ -1046,9 +1336,31 @@
 
   async function applyHost() {
     try {
+      let inspection = null;
       if (settings.autoInspect) {
-        const inspection = await inspectHost();
+        inspection = await inspectHost();
         if (inspection && !inspection.canApply) return;
+      }
+      const physicsMode = state.mode === 'elastic' || state.mode === 'bounce';
+      const sparseRequested = physicsMode && sparseKeysEnabled() && Boolean(window.CSInterface);
+      let fallbackBake = false;
+      if (sparseRequested) {
+        let dtFrames = resolvePlanFrames(inspection || hostInspection, preview.duration);
+        if (dtFrames === null && !inspection) {
+          inspection = await inspectHost();
+          if (inspection && !inspection.canApply) return;
+          dtFrames = resolvePlanFrames(inspection, preview.duration);
+        }
+        const plan = dtFrames === null ? null : physicsPlanFor(state, dtFrames);
+        const planState = physicsPlanState(plan);
+        if (planState === 'invalid') throw translatedError('error.invalidPhysicsPlan');
+        if (planState === 'ready') {
+          if (await applyPhysicsPlan(plan, dtFrames)) return;
+          fallbackBake = true;
+        } else {
+          fallbackBake = true;
+        }
+        fallbackBake = true;
       }
       const payload = { mode: state.mode, samples: model.sample(state, state.segments ? 1025 : 257).values };
       if (state.mode === 'bezier' && state.segments) {
@@ -1057,15 +1369,18 @@
       } else if (state.mode === 'bezier') {
         payload.points = [state.x1, state.y1, state.x2, state.y2];
       }
-      const result = await hostCall(`VeloAE.apply(${JSON.stringify(payload)})`);
+      const result = await hostCall(`VeloAE.apply(${scriptJson(payload)})`);
       if (!result) { showStatus('status.browserNoWrite'); return; }
       if (!result.ok) throw result.error ? new Error(result.error) : translatedError('error.applyFailed');
-      if (result.shapePreservedSegments) {
-        showStatus('status.appliedMixed', result);
+      const hostDetail = { warnings: hostWarnings(result), notices: hostNotices(result) };
+      if (fallbackBake) {
+        showStatus('status.physicsFallbackBake', { segmentCount: result.segmentCount, createdKeys: result.createdKeys }, false, hostDetail);
+      } else if (result.shapePreservedSegments) {
+        showStatus('status.appliedMixed', result, false, hostDetail);
       } else if (result.nativeSegments) {
-        showStatus('status.appliedNative', result);
+        showStatus('status.appliedNative', result, false, hostDetail);
       } else {
-        showStatus('status.applied', { segmentCount: result.segmentCount, createdKeys: result.createdKeys });
+        showStatus('status.applied', { segmentCount: result.segmentCount, createdKeys: result.createdKeys }, false, hostDetail);
       }
     } catch (error) {
       showError(error, 'error.apply');
@@ -1097,7 +1412,7 @@
     if (!easeBuffer) { showStatus('status.easeEmpty', {}, true); return; }
     try {
       const payload = { kind, preserve: preservePassthrough, groups: easeBuffer.groups };
-      const result = await hostCall(`VeloAE.easeCopyPaste(${JSON.stringify(payload)})`);
+      const result = await hostCall(`VeloAE.easeCopyPaste(${scriptJson(payload)})`);
       if (!result) { showStatus('status.browserNoWrite', {}, true); return; }
       if (!result.ok) throw result.error ? new Error(result.error) : translatedError('error.pasteKeysFailed');
       showStatus(kind === 'ease' ? 'status.easePastedEase' : 'status.easePastedValue', { count: result.changed });
@@ -1353,6 +1668,32 @@
     contextAnchorIndex = null;
   }
 
+  function placeContextMenu(menu, clientX, clientY, fallbackSize) {
+    if (!menu) return { x: 0, y: 0, originX: 'left', originY: 'top' };
+    const margin = 8;
+    const fallback = fallbackSize || { width: 176, height: 132 };
+    menu.hidden = false;
+    const measuredWidth = Math.max(menu.offsetWidth || 0, menu.scrollWidth || 0);
+    const measuredHeight = Math.max(menu.offsetHeight || 0, menu.scrollHeight || 0);
+    const width = measuredWidth > 0 ? measuredWidth : fallback.width;
+    const height = measuredHeight > 0 ? measuredHeight : fallback.height;
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    const flipX = clientX + width + margin > viewportWidth && clientX - width - margin >= 0;
+    const flipY = clientY + height + margin > viewportHeight && clientY - height - margin >= 0;
+    const maxX = Math.max(margin, viewportWidth - width - margin);
+    const maxY = Math.max(margin, viewportHeight - height - margin);
+    const x = model.clamp(flipX ? clientX - width : clientX, margin, maxX);
+    const y = model.clamp(flipY ? clientY - height : clientY, margin, maxY);
+    const originX = flipX || (clientX + width + margin > viewportWidth && x + width <= clientX + margin) ? 'right' : 'left';
+    const originY = flipY || (clientY + height + margin > viewportHeight && y + height <= clientY + margin) ? 'bottom' : 'top';
+    menu.style.left = `${Math.round(x)}px`;
+    menu.style.top = `${Math.round(y)}px`;
+    menu.style.setProperty('--menu-origin-x', originX);
+    menu.style.setProperty('--menu-origin-y', originY);
+    return { x, y, originX, originY };
+  }
+
   function applyAnchorAction(action) {
     if (contextAnchorIndex === null) return;
     const index = contextAnchorIndex;
@@ -1389,9 +1730,8 @@
       return;
     }
     contextAnchorIndex = nearest.index;
-    ui.anchorMenu.style.left = `${model.clamp(event.clientX, 8, Math.max(8, window.innerWidth - 188))}px`;
-    ui.anchorMenu.style.top = `${model.clamp(event.clientY, 8, Math.max(8, window.innerHeight - 132))}px`;
-    ui.anchorMenu.hidden = false;
+    ui.contextMenu.hidden = true;
+    placeContextMenu(ui.anchorMenu, event.clientX, event.clientY, { width: 188, height: 132 });
   }
 
   ui.canvas.addEventListener('pointerdown', startDrag);
@@ -1500,7 +1840,7 @@
     const idMap = new Map();
     const imported = [];
     const makeId = idFactory || allocateImportedId;
-    const numericFields = ['x1', 'y1', 'x2', 'y2', 'elastic_gain', 'frequency', 'decay', 'restitution', 'bounce_period', 'precision'];
+    const numericFields = ['x1', 'y1', 'x2', 'y2', 'elastic_gain', 'frequency', 'decay', 'restitution', 'bounce_period', 'precision', 'stiff', 'settle', 'heavy', 'first_bounce'];
 
     entries.forEach((entry, index) => {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw translatedError('error.presetMissing', { index: index + 1 });
@@ -1517,6 +1857,7 @@
         numericFields.forEach((key) => {
           if (curve[key] !== undefined && (typeof curve[key] !== 'number' || !isFinite(curve[key]))) throw translatedError('error.invalidPresetFile');
         });
+        if (curve.sparse_keys !== undefined && typeof curve.sparse_keys !== 'boolean') throw translatedError('error.invalidPresetFile');
         if (curve.segments !== undefined && !model.validSegments(curve.segments)) throw translatedError('error.invalidPresetFile');
         fileIds.add(entry.id);
       }
@@ -1560,7 +1901,7 @@
     const payload = JSON.stringify(data, null, 2);
     ui.exportPresets.disabled = true;
     try {
-      const result = await hostCall(`VeloAE.exportPresetFile(${JSON.stringify(payload)})`);
+      const result = await hostCall(`VeloAE.exportPresetFile(${scriptJson(payload)})`);
       if (result) {
         if (!result.ok) throw result.error ? new Error(result.error) : translatedError('error.exportFailed');
         if (result.cancelled) {
@@ -1786,6 +2127,68 @@
   ui.colorApply.addEventListener('click', () => closeColorPicker(true));
   ui.colorModal.addEventListener('click', (event) => { if (event.target === ui.colorModal) closeColorPicker(false); });
 
+  function isTextEntryTarget(target) {
+    if (!target || target === document.body || target === document.documentElement) return false;
+    const tag = String(target.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    return Boolean(target.isContentEditable);
+  }
+
+  function isModalOpen() {
+    return Boolean(colorEditor || multiPointOpen || (ui.modal && !ui.modal.hidden));
+  }
+
+  function togglePreviewPlayback() {
+    preview.resumeAfterMotion = false;
+    if (preview.playing) pausePreview();
+    else startPreview();
+  }
+
+  function reverseCurve() {
+    state = model.reverse(state);
+    closeAnchorMenu();
+    clearPresetSelection();
+    updateControls();
+    showStatus('status.reversed');
+  }
+
+  function smoothAllCurve() {
+    const result = model.smoothAllAnchors(state);
+    state = result.state;
+    closeAnchorMenu();
+    clearPresetSelection();
+    updateControls();
+    showStatus('status.allSmoothed', { removed: result.removed, stops: result.stops });
+  }
+
+  function handleGlobalShortcut(event) {
+    if (isTextEntryTarget(event.target) || isModalOpen()) return false;
+    if (event.isComposing) return false;
+    const key = event.key;
+    const modified = Boolean(event.metaKey || event.ctrlKey);
+    if (modified && !event.altKey && !event.shiftKey && key === 'Enter') {
+      if (ui.apply && ui.apply.disabled) return false;
+      applyHost();
+      return true;
+    }
+    if (modified || event.altKey) return false;
+    if (key === ' ' || key === 'Spacebar') {
+      togglePreviewPlayback();
+      return true;
+    }
+    if (event.shiftKey) return false;
+    if (key === 'r' || key === 'R') {
+      reverseCurve();
+      return true;
+    }
+    if (key === 's' || key === 'S') {
+      if (ui.smoothAll && ui.smoothAll.disabled) return false;
+      smoothAllCurve();
+      return true;
+    }
+    return false;
+  }
+
   function openSettings() {
     closeAnchorMenu();
     ui.contextMenu.hidden = true;
@@ -1835,7 +2238,10 @@
       closeToast();
       return;
     }
-    if (event.key !== 'Escape') return;
+    if (event.key !== 'Escape') {
+      if (handleGlobalShortcut(event)) event.preventDefault();
+      return;
+    }
     if (drag) { event.preventDefault(); finishDrag(true); }
     else if (!ui.anchorMenu.hidden) { event.preventDefault(); closeAnchorMenu(); }
     else if (!ui.contextMenu.hidden) { event.preventDefault(); ui.contextMenu.hidden = true; }
@@ -1880,6 +2286,7 @@
   });
   ui.presetSize.addEventListener('input', () => changeSettings({ presetSize: Number(ui.presetSize.value) }));
   ui.autoInspect.addEventListener('change', () => changeSettings({ autoInspect: ui.autoInspect.checked }));
+  if (ui.sparseKeys) ui.sparseKeys.addEventListener('change', () => changeSettings({ sparse_keys: ui.sparseKeys.checked }));
   ui.themeColor.addEventListener('input', () => changeSettings({ themeColor: ui.themeColor.value }));
   ui.themeBackground.addEventListener('input', () => changeSettings({ themeBackground: ui.themeBackground.value }));
   ui.themeHandles.addEventListener('input', () => changeSettings({ themeHandles: ui.themeHandles.value }));
@@ -1934,6 +2341,21 @@
   ui.freq.addEventListener('input', () => { state.frequency = Number(ui.freq.value) / 100; clearPresetSelection(); updateControls(); });
   ui.cor.addEventListener('input', () => { state.restitution = Number(ui.cor.value) / 100; clearPresetSelection(); updateControls(); });
   ui.period.addEventListener('input', () => { state.bounce_period = Number(ui.period.value) / 100; clearPresetSelection(); updateControls(); });
+  [
+    { slider: ui.stiff, output: ui.stiffValue, key: 'stiff' },
+    { slider: ui.settle, output: ui.settleValue, key: 'settle' },
+    { slider: ui.heavy, output: ui.heavyValue, key: 'heavy' },
+    { slider: ui.firstBounce, output: ui.firstBounceValue, key: 'first_bounce' }
+  ].forEach((binding) => {
+    if (!binding.slider) return;
+    binding.slider.addEventListener('input', () => {
+      const value = physicsScalar({ [binding.key]: Number(binding.slider.value) / 100 }, binding.key);
+      state[binding.key] = value;
+      setValue(binding.output, formatDecimal2(value));
+      clearPresetSelection();
+      updateControls();
+    });
+  });
 
   ui.copy.addEventListener('click', async () => {
     try { await copyText(stateText()); showStatus('status.jsonCopied'); } catch (error) { showError(error, 'error.copy'); }
@@ -1960,21 +2382,8 @@
     renderPresetList();
     showStatus('status.reset');
   });
-  ui.reverse.addEventListener('click', () => {
-    state = model.reverse(state);
-    closeAnchorMenu();
-    clearPresetSelection();
-    updateControls();
-    showStatus('status.reversed');
-  });
-  ui.smoothAll.addEventListener('click', () => {
-    const result = model.smoothAllAnchors(state);
-    state = result.state;
-    closeAnchorMenu();
-    clearPresetSelection();
-    updateControls();
-    showStatus('status.allSmoothed', { removed: result.removed, stops: result.stops });
-  });
+  ui.reverse.addEventListener('click', reverseCurve);
+  ui.smoothAll.addEventListener('click', smoothAllCurve);
   ui.anchorSmooth.addEventListener('click', () => applyAnchorAction('smooth'));
   ui.anchorPreserveDelete.addEventListener('click', () => applyAnchorAction('preserve'));
   ui.anchorDelete.addEventListener('click', () => applyAnchorAction('delete'));
@@ -1993,6 +2402,7 @@
   ui.valuePaste.addEventListener('click', () => pasteEaseKeyframes('value'));
   ui.easePass.addEventListener('click', () => { preservePassthrough = !preservePassthrough; updateEaseBuffer(); showStatus(preservePassthrough ? 'status.easePreserve' : 'status.easeOverwrite'); });
   ui.easeClear.addEventListener('click', () => { easeBuffer = null; updateEaseBuffer(); showStatus('status.easeCleared'); });
+  if (ui.clearBaked) ui.clearBaked.addEventListener('click', clearBakedKeys);
   ui.previewPlay.addEventListener('click', () => {
     preview.resumeAfterMotion = false;
     if (preview.playing) pausePreview();

@@ -29,6 +29,8 @@ DEFAULTS = {
     'keyframes': [], 'speed_params': [],
     'elastic_gain': 0.5, 'frequency': 2.0, 'decay': 5.0,
     'restitution': 0.5, 'bounce_period': 0.5,
+    'stiff': 0.5, 'settle': 0.5, 'heavy': 0.5, 'first_bounce': 0.5,
+    'sparse_keys': True,
     'grid_x': 4, 'grid_y': 4, 'precision': 300,
     'speed_strength': 0.28, 'theme_color': '#4a90e2',
     'theme_background': '#222222', 'theme_handles': '#dcdcdc',
@@ -186,6 +188,10 @@ def normalized_state(source=None):
                          ('elastic_gain',0.,1.),('frequency',.5,32.),('decay',1.,20.),
                          ('restitution',0.,math.sqrt(.999)),('bounce_period',1e-4,2.),('speed_strength',.05,.65)):
         state[key]=clamp(float(state[key]),low,high)
+    # Optional v1.3.0 physics parameters; absent in older presets/.tox state and default safely.
+    for key in ('stiff','settle','heavy','first_bounce'):
+        state[key]=clamp(_finite_coordinate(state[key],DEFAULTS[key]),0.,1.)
+    state['sparse_keys']=state['sparse_keys'] if isinstance(state['sparse_keys'],bool) else DEFAULTS['sparse_keys']
     state['bounces']=int(clamp(round(float(state['bounces'])),1,8))
     state['preset_order']=[str(v) for v in state.get('preset_order',[]) if isinstance(v,(str,int))] if isinstance(state.get('preset_order'),list) else []
     state['hidden_builtins']=[v for v in state.get('hidden_builtins',[]) if isinstance(v,str) and v in PRESETS] if isinstance(state.get('hidden_builtins'),list) else []
@@ -311,21 +317,11 @@ def _cubic_derivative(points,t):
 
 
 def _cubic_parameter_x(points,u):
-    lo,hi,t=0.0,1.0,clamp(u,0.,1.)
-    for _ in range(14):
-        x=_cubic(points,t)[0];error=x-u
-        if abs(error)<1e-10:break
-        if error<0:lo=t
-        else:hi=t
-        dx=_cubic_derivative(points,t)[0]
-        candidate=t-error/dx if abs(dx)>1e-10 else (lo+hi)*.5
-        t=candidate if lo<candidate<hi else (lo+hi)*.5
-    for _ in range(8):
-        if abs(_cubic(points,t)[0]-u)<1e-9:break
-        t=(lo+hi)*.5
-        if _cubic(points,t)[0]<u:lo=t
-        else:hi=t
-    return clamp(t,0.,1.)
+    target=clamp(u,points[0][0],points[3][0])
+    return math_model().solve_cubic_parameter(
+        lambda t:_cubic(points,t)[0],
+        lambda t:_cubic_derivative(points,t)[0],
+        target)
 
 
 def _segment_endpoint_speed(points,end=False):
@@ -463,7 +459,7 @@ def reverse_state(state):
 
 def dumps_state(state):
     state=normalized_state(state)
-    curve={key:state[key] for key in ('mode','direction','model','elastic_gain','frequency','decay','restitution','bounce_period','amplitude','period','bounces','damping')}
+    curve={key:state[key] for key in ('mode','direction','model','elastic_gain','frequency','decay','restitution','bounce_period','amplitude','period','bounces','damping','stiff','settle','heavy','first_bounce','sparse_keys')}
     curve['bezier']=[state[k] for k in ('x1','y1','x2','y2')]
     curve['edit_space']=state['edit_space']
     curve['velocity']=[state[k] for k in ('vx1','vy1','vx2','vy2')]
@@ -483,7 +479,7 @@ def loads_state(text):
     if data['version']==2:
         state.update({'model':'legacy-v2','amplitude':cv['elastic']['amplitude'],'period':cv['elastic']['period'],'bounces':cv['bounce']['bounces'],'damping':cv['bounce']['damping']})
     else:
-        for key in ('model','elastic_gain','frequency','decay','restitution','bounce_period','amplitude','period','bounces','damping'):
+        for key in ('model','elastic_gain','frequency','decay','restitution','bounce_period','amplitude','period','bounces','damping','stiff','settle','heavy','first_bounce','sparse_keys'):
             if key in cv:state[key]=cv[key]
         if cv.get('edit_space') in ('value','speed'):state['edit_space']=cv['edit_space']
         vel=cv.get('velocity')

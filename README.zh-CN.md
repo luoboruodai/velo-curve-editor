@@ -1,99 +1,268 @@
-# Velo
+<div align="center">
 
-[English](README.md) · [AE 完整指南](ae/README.md) · [下载 v1.2.1](https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.2.1)
+<img src="docs/assets/velo-banner.svg" alt="Velo — After Effects 与 TouchDesigner 曲线编辑器" width="100%">
 
-![Velo 原创曲线与控制手柄品牌插图](docs/assets/velo-banner.svg)
+<p><strong>直接掌控值曲线、真实速度与关键帧 —— 本地运行，完全离线，无需账户。</strong></p>
 
-**直接控制值曲线、真实速度与关键帧。** Velo 是一个本地优先的 After Effects 曲线编辑器，支持 Bezier、Elastic、Bounce、多点位编辑、预设与 EaseCopy。
+<p>
+  <a href="README.md">English</a> · <strong>简体中文</strong>
+</p>
 
-## 获取 Velo 1.2.1 AE 版
+<p>
+  <a href="https://github.com/luoboruodai/velo-curve-editor/releases"><img src="https://img.shields.io/github/v/release/luoboruodai/velo-curve-editor?style=flat-square&amp;color=4a90e2&amp;label=release" alt="GitHub 发布版本"></a>
+  <a href="ae/packaging/THIRD_PARTY_NOTICES.md"><img src="https://img.shields.io/badge/license-see%20notices-6e7681?style=flat-square" alt="许可与第三方声明"></a>
+  <a href="#compatibility"><img src="https://img.shields.io/badge/After%20Effects-2023%2B-4a4a6a?style=flat-square" alt="After Effects 2023+"></a>
+  <a href="#touchdesigner"><img src="https://img.shields.io/badge/TouchDesigner-native%20COMP-3b6e8f?style=flat-square" alt="TouchDesigner 原生 COMP"></a>
+  <a href="https://github.com/luoboruodai/velo-curve-editor/actions/workflows/ae-validation.yml"><img src="https://img.shields.io/github/actions/workflow/status/luoboruodai/velo-curve-editor/ae-validation.yml?branch=main&amp;style=flat-square&amp;label=AE%20validation" alt="AE 验证工作流"></a>
+  <a href="#features"><img src="https://img.shields.io/badge/UI-EN%20%C2%B7%20%E4%B8%AD%E6%96%87%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E%20%C2%B7%20%ED%95%9C%EA%B5%AD%EC%96%B4-3d7a5c?style=flat-square" alt="四语言界面"></a>
+</p>
 
-1. 从 [v1.2.1 发布页](https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.2.1)下载 **`VeloAE_v1.2.1_macOS_Windows.zip`**。这是可安装面板附件，不是 GitHub 自动生成的 *Source code* 源码包。
-2. 使用同一发布页的 `VeloAE_v1.2.1_SHA256SUMS.txt` 核对 ZIP。
-3. 阅读[中文离线安装指南](ae/packaging/README.md)或 [English guide](ae/packaging/README.en.md)。
+<p>
+  <a href="https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.3.0"><strong>下载 v1.3.0</strong></a> ·
+  <a href="#whats-new">新特性</a> ·
+  <a href="#install">安装</a> ·
+  <a href="#shortcuts">快捷键</a> ·
+  <a href="ae/README.md">AE 完整指南</a> ·
+  <a href="docs/RELEASE_v1.3.0.md">版本说明</a>
+</p>
 
-使用时不需要 Node.js、Python、在线账户或其他扩展，Adobe CEP 桥库已随面板本地提供。
+</div>
 
-## 围绕运动编辑曲线
+---
 
-| 功能 | 用途 |
+Velo 是为动效设计师打造的曲线编辑器，让节奏控制回到自己手里。在 **After Effects** 中，它是本地运行的 CEP 面板，提供 Bezier、Elastic、Bounce 三类曲线、多点位编辑、真实导数速度视图、预设库与 EaseCopy；在 **TouchDesigner** 中，它以独立的原生 COMP 提供同一套曲线模型与 257 样本实时 CHOP 输出。
+
+## 界面展示
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/velo-main.png" alt="Velo 主界面：值曲线与速度背景、预设网格及 EaseCopy 栏" width="100%">
+      <br><sub><strong>曲线工作区</strong> —— 值曲线叠加真实速度导数，右侧预设网格，底部 EaseCopy</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/velo-settings.png" alt="Velo 图形设置：网格、曲线精度与速度背景强度" width="100%">
+      <br><sub><strong>图形设置</strong> —— 网格密度、曲线精度与速度背景强度</sub>
+    </td>
+  </tr>
+</table>
+
+<sub>截图为 TouchDesigner 原生版本界面。After Effects CEP 面板共享同一套曲线模型、模式、预设、EaseCopy 工作流与四语言界面。</sub>
+
+<a id="whats-new"></a>
+
+## v1.3.0 新特性
+
+- **物理曲线稀疏关键帧** —— Elastic 与 Bounce 曲线可按运动中的关键转折点写入稀疏、可继续编辑的关键帧，而不是密集的逐帧采样，让时间轴更轻、更好重新调速。
+- **After Effects 写入加固** —— 正确处理时间拉伸与倒放图层；在 AE 定义了属性上下限时将写入值钳制在合法范围内；并对空间切线与 Orientation（方向）属性做安全保护，拒绝不受支持的写入。
+- **清除烘焙（Clear Baked）** —— 一次可撤销的操作即可移除选区内的烘焙关键帧，方便回到干净的手动关键帧状态。
+- **面板细节打磨** —— 新增预览、反向、平滑、应用快捷键；收紧工具栏、状态与通知的交互细节；统一中／英／日／韩四语言文案。
+
+完整改动范围与验证状态见 [v1.3.0 版本说明](docs/RELEASE_v1.3.0.md)与[更新日志](CHANGELOG.md)。
+
+<a id="features"></a>
+
+## 功能特性
+
+<div align="center">
+  <img src="docs/assets/velo-features.svg" alt="Velo 四大支柱：原生 Bezier 多点位、物理 Elastic 与 Bounce 稀疏关键帧、值／速度双视图与曲线读取、EaseCopy 与四语言界面" width="100%">
+</div>
+
+| 模块 | 能力 |
 |---|---|
-| 曲线模型 | 编辑 Bezier、Elastic、Bounce，反向曲线，查看真实导数，而不是与输出无关的装饰速度线。 |
-| 多点位 | 保形插点、拖动锚点和手柄、切线连续吸附，并在值／速度视图使用同一曲线模型。 |
-| 删除与平滑 | 可选择普通删除或保形删除；对合适的冗余点减点，保留极值、停顿和必要的负速度。 |
-| AE 输出 | 读取已选关键帧的数值与切线；可表示的多段 Bezier 按可见锚点写入原生关键帧与 Temporal Ease，一次撤销。保形隐藏节点及共享空间负速度使用明确标注的局部采样。 |
-| EaseCopy | 分别复制缓动或数值，保留目标的另一项属性，支持直通，粘贴可一次撤销。 |
-| 预设 | 22 个内置预设、用户预设、卡片排序、内置隐藏、完整配置导入导出；冲突 ID 重映射而不覆盖已有内容。 |
-| 界面 | 四语言、四向预设布局、紧凑模式、卡片／网格调整、自定义颜色、减少动效与简短状态通知。 |
+| **曲线模型** | 编辑 Bezier、Elastic、Bounce，反向曲线，并查看真实导数，而不是与输出无关的装饰速度线。 |
+| **多点位编辑** | 保形插点（de Casteljau 分割）、在值／速度视图拖动锚点与手柄、切线连续吸附，并可选择普通删除或保形删除。 |
+| **AE 写入与读取** | **读取曲线**导入选中关键帧的时间、数值与原生切线；可表示的多段 Bezier 按可见锚点写入原生关键帧与逐段 Temporal Ease，一次撤销。保形隐藏节点与共享空间负速度使用明确标注的局部采样。 |
+| **EaseCopy** | 分别复制缓动或数值，保留目标的另一项属性，支持直通，粘贴可一次撤销。 |
+| **预设** | 22 个内置预设、用户预设、拖拽排序、隐藏内置项，以及通过系统保存对话框导出／导入完整 v2 配置，冲突 ID 自动重映射。 |
+| **界面** | 四语言、四向预设位置、紧凑模式、卡片尺寸与网格调整、面板内取色器、减少动效与可关闭的状态通知。 |
 
-原生 AE 标签只显示 **Velo**。短状态位于模式按钮旁，完整提醒使用可关闭的通知，不再挤压工具栏。
+<a id="install"></a>
 
-## 离线一键安装器
+## 安装
 
-- **Windows：** 下载并运行 `VeloInstaller_v1.2.1_Windows.exe`。
-- **macOS：** 下载 `VeloInstaller_v1.2.1_macOS.zip`，解压后打开 `VeloInstaller.app`。应用使用 ad-hoc 签名，未经过公证，Gatekeeper 仍可能提示开发者身份未知。
-- 安装器校验内嵌面板，默认完整备份旧版本，保留本机设置，失败自动回滚。不会自动关闭 AE，也不需要管理员权限；安装后请重新启动 AE。
-- Cavalry 与 TouchDesigner 安装器尚未提供。
+### 方式一：离线一键安装器（macOS / Windows）
 
-也可以继续手动安装面板 ZIP。
+1. 从 [v1.3.0 发布页](https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.3.0)下载对应系统的安装器：
+   - **macOS：** `VeloInstaller_v1.3.0_macOS.zip` → 解压后打开 `VeloInstaller.app`。
+   - **Windows：** `VeloInstaller_v1.3.0_Windows.exe` → 直接运行。
+2. 使用同一发布页对应的 `*_SHA256SUMS.txt` 核对文件完整性。
+3. 按提示完成安装，保存工程后**重新启动 After Effects**。
 
-## 两步安装
+安装器内嵌面板并在写入前校验，默认完整备份旧的 `com.velo.curveeditor` 目录，保留本机设置与预设，失败时自动回滚。不需要管理员权限，也不会自动关闭 After Effects。
 
-先退出 AE，再将 ZIP 中的 `com.velo.curveeditor` 文件夹复制到用户 CEP 扩展目录：
+> **签名说明：** macOS 应用采用 ad-hoc 签名（未公证），Windows 程序未做 Authenticode 签名，Gatekeeper 或 SmartScreen 可能提示开发者身份未知。请核对 SHA-256 校验值，不要关闭系统全局安全防护。
 
-- **macOS：** `~/Library/Application Support/Adobe/CEP/extensions/`
-- **Windows：** `%APPDATA%\Adobe\CEP\extensions\`
+### 方式二：手动复制 CEP 面板
 
-重新打开 AE，选择 **窗口 → 扩展 → Velo**。若本地未签名面板被拦截，请按离线指南仅为对应 CSXS 版本设置 `PlayerDebugMode`，不要关闭无关的系统安全保护。
+1. 从 [v1.3.0 发布页](https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.3.0)下载 **`VeloAE_v1.3.0_macOS_Windows.zip`**（这是可安装面板附件，不是 GitHub 自动生成的 *Source code* 源码包），并用 `VeloAE_v1.3.0_SHA256SUMS.txt` 核对。
+2. 退出 After Effects，将解压得到的 `com.velo.curveeditor` 文件夹复制到用户 CEP 扩展目录：
+   - **macOS：** `~/Library/Application Support/Adobe/CEP/extensions/`
+   - **Windows：** `%APPDATA%\Adobe\CEP\extensions\`
+3. 重新打开 After Effects，选择 **窗口 → 扩展 → Velo**。
 
-设置和预设保存在本机。升级前建议先导出重要的预设配置。
+使用时不需要 Node.js、Python、在线账户或其他扩展，Adobe CEP 桥库已随面板本地提供。若系统拦截未签名的 CEP 面板，请按[中文离线安装指南](ae/packaging/README.md)或 [English guide](ae/packaging/README.en.md) 仅为对应 CSXS 版本设置 `PlayerDebugMode`。
+
+<a id="touchdesigner"></a>
+
+### TouchDesigner 快速开始
+
+TouchDesigner 使用**独立的原生 COMP**，而不是 CEP 面板：
+
+1. 从 [TouchDesigner v1.1.0 发布页](https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.1.0)下载 `Velo_v1.1.0_macOS_Windows.zip`。
+2. 将 `Velo.tox` 拖入网络，连接第一个 CHOP 输出（`fade` 通道，257 个样本，首尾 `0 → 1`）。
+3. 可选：使用 **设置 → 图形 → 写入关键帧**，导出唯一命名的 `velo_animation[_NN]` Animation COMP（0–257 帧共 258 个 `linear()` 关键帧）。
+
+完整说明：[中文 TD 文档](README_CN.md) · [English TD documentation](README_EN.md)。请勿将 AE 的 CEP 文件夹复制到 TouchDesigner 或 Cavalry 中使用。
+
+<a id="shortcuts"></a>
+
+## 快捷键
+
+在 After Effects 面板中、曲线编辑区获得焦点时可用（在文本框输入或弹窗打开时不会触发）：
+
+| 快捷键 | 功能 |
+|---|---|
+| <kbd>Space</kbd> | 播放／暂停曲线预览 |
+| <kbd>R</kbd> | 反向当前曲线 |
+| <kbd>S</kbd> | 平滑冗余锚点，保留极值与停顿 |
+| <kbd>Cmd</kbd> + <kbd>Enter</kbd>（macOS）/ <kbd>Ctrl</kbd> + <kbd>Enter</kbd>（Windows） | 将曲线应用到选中的 AE 关键帧 |
+
+鼠标辅助：在画布**双击**保形插点；在锚点上**右键**打开「平滑点位／保形删除／删除点位」菜单；**Shift + 右键**直接保形删除。
+
+<a id="compatibility"></a>
 
 ## 兼容性与验证边界
 
 | 项目 | 状态 |
 |---|---|
-| 安装包 | 通用 CEP ZIP，以及 macOS `.app` 和 Windows `.exe` 原生安装器；无需下载运行时。 |
-| 清单 | AE `17.0` 及以上、CSXS `7.0`；声明兼容范围不等于全部版本已实测。 |
-| macOS 宿主 | 在隔离测试对象中使用 After Effects 2026（`26.5x89`）验收。 |
-| Windows | 在 Windows CI 做源码、路径、语法和归档检查，**没有 Windows AE 实机认证**。 |
-| 其他宿主 | 本版本只做 AE；不会向 Cavalry 或 TouchDesigner 安装此面板。 |
+| **安装包** | 通用 CEP ZIP，以及 macOS `.app` 和 Windows `.exe` 原生安装器；无需下载运行时。 |
+| **清单声明** | 声明支持 After Effects `17.0` 及以上（CSXS `7.0`），涵盖 AE 2023+；声明范围不等于每个版本均已实测。 |
+| **macOS 宿主** | 已在 After Effects 2026（`26.5x89`）的隔离测试合成中验收；本轮结果见 [v1.3.0 版本说明](docs/RELEASE_v1.3.0.md)。 |
+| **Windows** | 在 Windows CI 执行源码、路径、语法、归档与原生安装器 CLI 检查，**不等同于 Windows AE 实机验收**。 |
+| **TouchDesigner** | 独立的 v1.1.0 原生 COMP，已在 macOS / TouchDesigner 2025.31550 验证；Windows TD 运行时尚未实测。 |
+| **Cavalry / TD 安装器** | 暂未提供。 |
 
-发布说明分别记录离线测试、CEP 交互、真实 AE 写入、原生文件窗口和未覆盖的输入／平台。CI 通过不代表 CI 机器安装了 AE。
+[验证工作流](.github/workflows/ae-validation.yml)在 macOS、Windows 与 Ubuntu 上运行离线检查。CI 运行环境未安装 After Effects，绿色徽章仅代表离线、打包与安装器 CLI 检查通过。
 
-### 性能与体积
+<details>
+<summary><strong>从源码构建</strong></summary>
 
-采样、缩略图和未变化状态数据会复用。12 段曲线的独立测量中，28,000 次重复状态键读取不再重复序列化分段数组；标量编辑和分段替换仍会使缓存失效。记录机器上该计算路径的中位耗时约由 `2.46µs` 降至 `0.92µs`，**不表示 AE 整体也有相同提速比例**。
+<br>
 
-安装包使用精简的离线双语指南，完整历史开发文档留在源码仓库。保留可读源码和 Adobe 桥库，不为了缩小数字而引入新的压缩工具或运行时依赖。
-
-## TouchDesigner 与安装器边界
-
-现有 [TouchDesigner v1.1.0](https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.1.0) 是独立的 TD 原生 COMP／TOX 产品，其功能和发布历史继续保留。本次 AE 发布不会替换它。
-
-本次已提供 AE 原生一键安装器；Cavalry 与 TouchDesigner 安装器仍是后续工作。不要把 AE 面板复制到 TD 或 Cavalry 并期望正常工作。
-
-## 开发与验证
-
-面板运行时无外部依赖。在仓库根目录执行：
+在仓库根目录构建通用 CEP 归档：
 
 ```bash
+python3 ae/tools/build_release.py
+```
+
+脚本会核对清单与宿主版本一致、验证离线指南链接与归档内容，并将 ZIP、逐文件清单和 SHA-256 文件写入 `dist/`。候选构建失败不会覆盖已有有效归档。
+
+在目标系统上构建原生离线安装器（建议 Python 3.12）：
+
+```bash
+python3 -m pip install -r ae/installer/requirements-build.txt
+python3 -m unittest discover -s ae/installer/tests -v
+python3 ae/installer/build_installer.py --platform macos   # 仅在 macOS
+python3 ae/installer/build_installer.py --platform windows # 仅在 Windows
+```
+
+构建 TouchDesigner TOX：
+
+```bash
+bash tools/build_tox.sh
+```
+
+</details>
+
+<details>
+<summary><strong>开发与测试</strong></summary>
+
+<br>
+
+面板运行时无外部依赖。在仓库根目录运行 After Effects 离线测试：
+
+```bash
+node --check ae/VeloAE/js/main.js
 for file in ae/tools/test_*.js; do node "$file"; done
 python3 ae/tools/test_panel_structure.py
 python3 ae/tools/test_theme_tokens.py
 python3 ae/tools/test_td_parity.py
 python3 ae/tools/test_release.py
-python3 ae/tools/build_release.py
+python3 -m unittest discover -s ae/installer/tests -v
 ```
 
-`build_release.py` 要求发布源码已经审查并提交，检查两处 manifest 和宿主版本、离线链接、ZIP 内容，生成归档、逐文件清单及 SHA-256。候选校验失败不会覆盖已有有效包。
+TouchDesigner 回归测试：
 
-[验证工作流](.github/workflows/ae-validation.yml)在 macOS、Windows 和 Ubuntu 运行离线检查；标签构建还在对应系统构建并 CLI 测试原生安装器，再验证面板包。正式发布仍是单独的人工授权动作。
+```bash
+for test in tools/test_*.py; do python3 "$test"; done
+```
 
-## 隐私、声明与参与
+</details>
 
-- 曲线编辑和预设存储在本地，不需要分析或激活服务。
-- Adobe 桥库保留原始声明，见[第三方声明](ae/packaging/THIRD_PARTY_NOTICES.md)。
-- 顶部插图是原创品牌图，不是用户工程截图。
-- 欢迎通过 [Issues](https://github.com/luoboruodai/velo-curve-editor/issues) 提供 AE 版本／build、操作系统、复现步骤和隔离示例；不要上传私有工程或凭据。
+<details>
+<summary><strong>项目结构</strong></summary>
 
-[版本说明](docs/RELEASE_v1.2.1.md) · [English](README.md) · [TouchDesigner 发布历史](https://github.com/luoboruodai/velo-curve-editor/releases)
+<br>
+
+```text
+ae/
+├── VeloAE/              After Effects CEP 面板（HTML/CSS/JS、ExtendScript 宿主、CSXS 清单）
+├── installer/           macOS .app / Windows .exe 离线安装器及单元测试
+├── packaging/           离线双语安装指南与第三方声明
+└── tools/               离线 JS/Python 检查与可重复发布构建脚本
+src/                     TouchDesigner 原生 COMP 源码
+tools/                   TouchDesigner TOX 构建脚本与回归测试
+docs/
+├── assets/              原创 SVG 品牌插图
+├── images/              界面截图
+└── RELEASE_*.md         各版本发布说明与验证范围
+```
+
+</details>
+
+<details>
+<summary><strong>常见问题</strong></summary>
+
+<br>
+
+**Velo 需要联网、Node.js 或 Python 吗？**
+不需要。曲线编辑、预设存储与 After Effects 写入全部在本地 CEP 面板内完成。只有从源码构建安装器时才需要 Python。
+
+**为什么部分曲线段写成了采样关键帧，而不是原生 Temporal Ease？**
+After Effects 无法原生表示所有曲线。包含保形隐藏节点的分段、物理曲线，以及共享空间属性（如 Position，AE 会把负速度钳为零）上的负速度区段，会回退到明确标注的局部采样。
+
+**预设和设置保存在哪里？**
+保存在本机。升级前如需备份，请使用「导出曲线预设」；v2 导出包含内置预设、用户预设、隐藏状态与排序。
+
+**升级后面板仍显示旧版本？**
+关闭并重新打开 **窗口 → 扩展 → Velo** 让 CEP 重新加载，或重启 After Effects。
+
+**AE 安装包能用在 TouchDesigner 或 Cavalry 吗？**
+不能。TouchDesigner 请使用 v1.1.0 发布页的独立原生 TOX；本安装包不支持 Cavalry。
+
+</details>
+
+---
+
+<div align="center">
+
+<p>
+  Velo 的曲线与预设均保存在本地，不接入任何统计或激活服务。<br>
+  随附的 Adobe CEP 桥库保留其原始许可条款，详见<a href="ae/packaging/THIRD_PARTY_NOTICES.md">第三方声明</a>。<br>
+  Velo 尚未声明开源许可证 —— 在添加许可证前保留所有权利。
+</p>
+
+<p>
+  欢迎通过 <a href="https://github.com/luoboruodai/velo-curve-editor/issues">Issues</a> 反馈问题或参与贡献 —— 请附上 AE 版本／build、操作系统、复现步骤与隔离示例（请勿上传私有工程或凭据）。<br>
+  如果 Velo 对你有帮助，欢迎点一个 ⭐ 让更多动效设计师看到 · <a href="https://star-history.com/#luoboruodai/velo-curve-editor&amp;Date">Star History</a>
+</p>
+
+<p>
+  <a href="CHANGELOG.md">更新日志</a> ·
+  <a href="docs/RELEASE_v1.3.0.md">v1.3.0 版本说明</a> ·
+  <a href="README.md">English</a> ·
+  <a href="https://github.com/luoboruodai/velo-curve-editor/releases">全部版本</a>
+</p>
+
+</div>

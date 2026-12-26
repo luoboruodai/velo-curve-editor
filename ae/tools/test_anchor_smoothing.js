@@ -76,4 +76,21 @@ check(plateauResult.stops >= 2, 'global smoothing explicitly detects plateau bou
 check(Math.abs(model.valueAndSpeed(plateauResult.state, 0.3)[1]) < 1e-9 && Math.abs(model.valueAndSpeed(plateauResult.state, 0.6)[1]) < 1e-9, 'plateau boundaries retain intentional zero speed');
 check(model.bezierBreakpoints(plateauResult.state).length === 0, 'adaptive smoothing joins all interior tangents continuously');
 
+const exactLow = model.splitAt(model.presetState('sine_inout'), 0.3);
+const exactHigh = model.splitAt(model.presetState('sine_inout'), 0.6);
+check(anchor(exactLow, 1)[0] === 0.3 && exactLow.segments[1][0][0] === 0.3 && model.sampleTimes(exactLow, 257).includes(0.3), 'splitting below 0.5 pins the new anchor to the exact requested time');
+check(anchor(exactHigh, 1)[0] === 0.6 && exactHigh.segments[1][0][0] === 0.6 && model.sampleTimes(exactHigh, 257).includes(0.6), 'splitting above 0.5 pins the new anchor to the exact requested time without 1-ulp drift');
+
+const physicsCustom = { stiff: 0.2, settle: 0.8, heavy: 0.35, first_bounce: 0.9, sparse_keys: false };
+const keepsPhysics = (candidate, label) => Object.keys(physicsCustom).every((key) => candidate[key] === physicsCustom[key]) || assert.fail(`${label} dropped physics parameters`);
+const physicsTriple = model.splitAt(model.splitAt(model.normalize(Object.assign({ mode: 'bezier' }, physicsCustom)), 0.6), 0.3);
+check(keepsPhysics(physicsTriple, 'splitAt'), 'splitAt preserves physics parameters');
+check(keepsPhysics(model.removeAnchor(physicsTriple, 1, true), 'removeAnchor(preserve)'), 'shape-preserving deletion preserves physics parameters');
+check(keepsPhysics(model.removeAnchor(physicsTriple, 1, false), 'removeAnchor'), 'ordinary deletion preserves physics parameters');
+check(keepsPhysics(model.smoothAnchor(physicsTriple, 1), 'smoothAnchor'), 'single-anchor smoothing preserves physics parameters');
+const snappedHandle = model.snapHandleToTangent(physicsTriple, 1, 1, 0.36, 0.5, 320, 400);
+check(Array.isArray(snappedHandle.point) && typeof snappedHandle.snapped === 'boolean' && keepsPhysics(physicsTriple, 'snapHandleToTangent'), 'handle snapping does not mutate physics parameters');
+check(keepsPhysics(model.smoothAllAnchors(physicsTriple).state, 'smoothAllAnchors'), 'global smoothing preserves physics parameters');
+check(keepsPhysics(model.reverse(physicsTriple), 'reverse'), 'reversal preserves physics parameters on multi-segment states');
+
 console.log(`1..${checks}`);

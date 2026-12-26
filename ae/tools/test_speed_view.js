@@ -89,4 +89,40 @@ check(path.filter(([command]) => command === 'M').length === 3, 'non-finite spee
 path.length = 0;
 drawSamples(pathCtx, [0, 1, 2, 3, 4], '#4a90e2', 1, { left: 16, top: 16, width: 320, height: 400, speedRange: [-1, 5], speedBreakpoints: [0.5] }, true);
 check(path.length === 5 && path.some(([command, x]) => command === 'M' && x === 176), 'real speed breakpoints start a new subpath without dropping finite samples');
+
+const verticalStart = model.normalize({ mode: 'bezier', x1: 0, y1: 0.5, x2: 0, y2: 1 });
+const verticalStartSamples = model.sample(verticalStart, 201);
+check(verticalStartSamples.speeds[0] === Infinity && verticalStartSamples.speeds.slice(1).every(Number.isFinite), 'vertical-tangent start produces one non-finite endpoint speed and finite interior speeds');
+const verticalRange = displayRange(verticalStartSamples.speeds, [0]);
+check(verticalRange.every(Number.isFinite) && verticalRange[0] <= 0 && verticalRange[1] > 0, 'vertical-tangent speed range stays finite despite an infinite endpoint speed');
+path.length = 0;
+drawSamples(pathCtx, verticalStartSamples.speeds, '#4a90e2', 1, { left: 16, top: 16, width: 320, height: 400, speedRange: verticalRange, speedBreakpoints: [] }, true);
+check(path.every(([, x, y]) => Number.isFinite(x) && Number.isFinite(y)) && path[0][0] === 'M' && path.length === 200, 'vertical-tangent start drops only the infinite endpoint sample and draws the rest');
+const verticalEnd = model.normalize({ mode: 'bezier', x1: 1, y1: 0, x2: 1, y2: 0.5 });
+const verticalEndSamples = model.sample(verticalEnd, 201);
+check(verticalEndSamples.speeds.at(-1) === Infinity && verticalEndSamples.speeds.slice(0, -1).every(Number.isFinite), 'vertical-tangent end produces one non-finite endpoint speed and finite interior speeds');
+const verticalEndRange = speedFitRange(verticalEndSamples.speeds);
+check(verticalEndRange.every(Number.isFinite), 'speed fit range ignores the infinite vertical-tangent endpoint');
+
+const flatProneBounce = model.normalize({ mode: 'bounce', direction: 'out', restitution: 0.002, bounce_period: 2 });
+const flatProneSamples = model.sample(flatProneBounce, 401);
+const flatProneRange = displayRange(flatProneSamples.speeds, [0]);
+check(flatProneSamples.speeds.every(Number.isFinite) && flatProneRange[1] > 1, 'bounce_period 2 with tiny restitution keeps real non-zero speeds in the speed view');
+const extremeBounce = model.normalize({ mode: 'bounce', direction: 'out', restitution: Math.sqrt(0.999), bounce_period: 0.0001 });
+const extremeSamples = model.sample(extremeBounce, 801);
+const extremeEvents = model.bounceBreakpoints(extremeBounce, 800);
+const extremeRange = displayRange(extremeSamples.speeds, [0]);
+check(extremeSamples.speeds.every(Number.isFinite) && extremeEvents.every(Number.isFinite) && extremeRange.every(Number.isFinite), 'extreme bounce parameters keep speed samples, breakpoints, and range finite');
+path.length = 0;
+drawSamples(pathCtx, extremeSamples.speeds, '#4a90e2', 1, { left: 16, top: 16, width: 320, height: 400, speedRange: extremeRange, speedBreakpoints: extremeEvents }, true);
+check(path.every(([, x, y]) => Number.isFinite(x) && Number.isFinite(y)), 'extreme bounce speed polyline never emits non-finite Canvas coordinates');
+
+const curveStateKeyFor = (candidate) => new Function('model', 'state', 'segmentsKeyCache', `${declaration('curveStateKey')}\nreturn curveStateKey();`)(model, candidate, { reference: null, key: '' });
+const keyBase = model.normalize({ mode: 'bounce' });
+const baseKey = curveStateKeyFor(keyBase);
+check(curveStateKeyFor(model.normalize({ mode: 'bounce' })) === baseKey, 'curveStateKey is stable for equivalent states');
+['stiff', 'settle', 'heavy', 'first_bounce', 'sparse_keys'].forEach((key) => {
+  const changed = model.normalize(Object.assign({}, keyBase, { [key]: key === 'sparse_keys' ? false : 0.9 }));
+  check(curveStateKeyFor(changed) !== baseKey, `curveStateKey invalidates when ${key} changes`);
+});
 console.log(`1..${checks}`);

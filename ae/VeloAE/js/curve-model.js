@@ -20,7 +20,12 @@
     decay: 5,
     restitution: 0.5,
     bounce_period: 0.5,
-    precision: 300
+    precision: 300,
+    stiff: 0.5,
+    settle: 0.5,
+    heavy: 0.5,
+    first_bounce: 0.5,
+    sparse_keys: true
   };
 
   var PRESETS = {
@@ -174,6 +179,11 @@
     state.restitution = clamp(finite(state.restitution, 0.5), 0, Math.sqrt(0.999));
     state.bounce_period = clamp(finite(state.bounce_period, 0.5), 0.0001, 2);
     state.precision = Math.round(clamp(finite(state.precision, 300), 50, 2000));
+    state.stiff = clamp(finite(state.stiff, DEFAULTS.stiff), 0, 1);
+    state.settle = clamp(finite(state.settle, DEFAULTS.settle), 0, 1);
+    state.heavy = clamp(finite(state.heavy, DEFAULTS.heavy), 0, 1);
+    state.first_bounce = clamp(finite(state.first_bounce, DEFAULTS.first_bounce), 0, 1);
+    state.sparse_keys = typeof state.sparse_keys === 'boolean' ? state.sparse_keys : DEFAULTS.sparse_keys;
     if (input.segments instanceof Array && input.segments.length) {
       state.segments = normalizeSegments(input.segments);
       state.hiddenAnchors = normalizedHiddenAnchors(input.hiddenAnchors, state.segments);
@@ -211,36 +221,60 @@
     return ys[iy] / xs[ix];
   }
 
+  // Safeguarded Newton + bisection for a monotonic cubic residual(t) = x(t) - u.
+  // Callers pass a cancellation-free residual (complement form for t > 0.5) so
+  // vertical tangents at x1=x2=0 and x1=x2=1 converge to full float64 precision.
+  function solveCubicParameter(residual, dxAt, guess) {
+    var lo = 0, hi = 1, t = clamp(guess, 0, 1);
+    for (var i = 0; i < 32; i += 1) {
+      var error = residual(t);
+      if (error === 0) return t;
+      if (error < 0) lo = t; else hi = t;
+      var dx = dxAt(t);
+      if (Math.abs(dx) > 1e-12 && Math.abs(error / dx) <= 1e-14) return t;
+      var candidate = Math.abs(dx) > 1e-12 ? t - error / dx : (lo + hi) * 0.5;
+      t = candidate > lo && candidate < hi ? candidate : (lo + hi) * 0.5;
+    }
+    for (var j = 0; j < 60; j += 1) {
+      if (hi - lo <= 1e-15) break;
+      var mid = (lo + hi) * 0.5;
+      if (mid <= lo || mid >= hi) break;
+      var residualMid = residual(mid);
+      if (residualMid === 0) return mid;
+      if (residualMid < 0) lo = mid; else hi = mid;
+    }
+    return (lo + hi) * 0.5;
+  }
+
+  function bezierSpeed(t, x1, y1, x2, y2, dx, dy) {
+    if (Math.abs(dx) > 1e-12 || Math.abs(dy) > 1e-12) return derivativeSpeed(dx, dy);
+    var mt = 1 - t;
+    var d2x = 6 * (mt * (x2 - 2 * x1) + t * (1 - 2 * x2 + x1));
+    var d2y = 6 * (mt * (y2 - 2 * y1) + t * (1 - 2 * y2 + y1));
+    if (Math.abs(d2x) > 1e-12 || Math.abs(d2y) > 1e-12) return derivativeSpeed(d2x, d2y);
+    return derivativeSpeed(6 * (1 - 3 * x2 + 3 * x1), 6 * (1 - 3 * y2 + 3 * y1));
+  }
+
   function bezierPair(u, state) {
     var x1 = state.x1, y1 = state.y1, x2 = state.x2, y2 = state.y2;
     u = clamp(u, 0, 1);
     if (u <= 0) return [0, endpointSpeed(x1, y1, x2, y2, false)];
     if (u >= 1) return [1, endpointSpeed(x1, y1, x2, y2, true)];
-    var lo = 0, hi = 1, t = u;
-    function xAt(value) {
-      return 3 * (1 - value) * (1 - value) * value * x1 +
-        3 * (1 - value) * value * value * x2 + value * value * value;
+    function residual(value) {
+      var mv = 1 - value;
+      if (value <= 0.5) return 3 * mv * mv * value * x1 + 3 * mv * value * value * x2 + value * value * value - u;
+      return (1 - u) - (mv * mv * mv + 3 * mv * mv * value * (1 - x1) + 3 * mv * value * value * (1 - x2));
     }
-    for (var i = 0; i < 16; i += 1) {
-      var error = xAt(t) - u;
-      if (Math.abs(error) < 1e-12) break;
-      if (error < 0) lo = t; else hi = t;
-      var dx = 3 * (1 - t) * (1 - t) * x1 + 6 * (1 - t) * t * (x2 - x1) + 3 * t * t * (1 - x2);
-      var candidate = Math.abs(dx) > 1e-12 ? t - error / dx : (lo + hi) * 0.5;
-      t = candidate > lo && candidate < hi ? candidate : (lo + hi) * 0.5;
+    function dxAt(value) {
+      var mv = 1 - value;
+      return 3 * mv * mv * x1 + 6 * mv * value * (x2 - x1) + 3 * value * value * (1 - x2);
     }
-    for (var j = 0; j < 6; j += 1) {
-      var x = xAt(t);
-      if (Math.abs(x - u) < 1e-12) break;
-      if (x < u) lo = t; else hi = t;
-      t = (lo + hi) * 0.5;
-    }
+    var t = solveCubicParameter(residual, dxAt, u);
     var mt = 1 - t;
-    var derivativeX = 3 * mt * mt * x1 + 6 * mt * t * (x2 - x1) + 3 * t * t * (1 - x2);
+    var derivativeX = dxAt(t);
     var derivativeY = 3 * mt * mt * y1 + 6 * mt * t * (y2 - y1) + 3 * t * t * (1 - y2);
     var value = 3 * mt * mt * t * y1 + 3 * mt * t * t * y2 + t * t * t;
-    var speed = Math.abs(derivativeX) <= 1e-12 ? (derivativeY === 0 ? 0 : (derivativeY < 0 ? -Infinity : Infinity)) : derivativeY / derivativeX;
-    return [value, speed];
+    return [value, bezierSpeed(t, x1, y1, x2, y2, derivativeX, derivativeY)];
   }
 
   function cubicPoint(segment, t) {
@@ -257,22 +291,19 @@
   function cubicParameterAtX(segment, u) {
     if (u <= 0) return 0;
     if (u >= 1) return 1;
-    var lo = 0, hi = 1, t = u;
-    for (var i = 0; i < 16; i += 1) {
-      var error = cubicPoint(segment, t)[0] - u;
-      if (Math.abs(error) < 1e-12) break;
-      if (error < 0) lo = t; else hi = t;
-      var derivative = cubicPoint(segment, t)[2];
-      var candidate = Math.abs(derivative) > 1e-12 ? t - error / derivative : (lo + hi) * 0.5;
-      t = candidate > lo && candidate < hi ? candidate : (lo + hi) * 0.5;
-    }
-    for (var j = 0; j < 6; j += 1) {
-      var x = cubicPoint(segment, t)[0];
-      if (Math.abs(x - u) < 1e-12) break;
-      if (x < u) lo = t; else hi = t;
-      t = (lo + hi) * 0.5;
-    }
-    return t;
+    var x0 = segment[0][0], x1 = segment[1][0], x2 = segment[2][0], x3 = segment[3][0];
+    var span = x3 - x0;
+    if (!(span > 0)) return 0;
+    if (u <= x0) return 0;
+    if (u >= x3) return 1;
+    return solveCubicParameter(function (t) {
+      var mt = 1 - t;
+      if (t <= 0.5) return 3 * mt * mt * t * (x1 - x0) + 3 * mt * t * t * (x2 - x0) + t * t * t * span - (u - x0);
+      return (x3 - u) - (mt * mt * mt * span + 3 * mt * mt * t * (x3 - x1) + 3 * mt * t * t * (x3 - x2));
+    }, function (t) {
+      var mt = 1 - t;
+      return 3 * (mt * mt * (x1 - x0) + 2 * mt * t * (x2 - x1) + t * t * (x3 - x2));
+    }, (u - x0) / span);
   }
 
   function derivativeSpeed(dx, dy) {
@@ -320,6 +351,7 @@
     var r0 = interpolatedPoint(q0, q1, t);
     var r1 = interpolatedPoint(q1, q2, t);
     var anchor = interpolatedPoint(r0, r1, t);
+    anchor[0] = u;
     var left = [segment[0].slice(), q0, r0, anchor.slice()];
     var right = [anchor.slice(), r1, q2, segment[3].slice()];
     var next = copy(state);
@@ -541,16 +573,19 @@
 
   var peakCache = {};
   function elasticPeak(frequency, decay) {
+    frequency = clamp(finite(frequency, DEFAULTS.frequency), 0.5, 10);
+    decay = clamp(finite(decay, DEFAULTS.decay), 1, 20);
     var key = frequency + ':' + decay;
     if (peakCache[key]) return peakCache[key];
     var w = TAU * frequency;
     var den = -Math.expm1(-decay);
     function raw(t) {
-      var envelope = decay ? (Math.exp(-decay * t) - Math.exp(-decay)) / den : 1 - t;
-      var slope = decay ? -decay * Math.exp(-decay * t) / den : -1;
+      var envelope = (Math.exp(-decay * t) - Math.exp(-decay)) / den;
+      var slope = -decay * Math.exp(-decay * t) / den;
       return [1 - envelope * Math.cos(w * t), -slope * Math.cos(w * t) + w * envelope * Math.sin(w * t)];
     }
     var lo = 0.25 / frequency, hi = Math.min(1, 0.5 / frequency);
+    if (!(lo < hi)) { lo = 0; hi = 1; }
     for (var i = 0; i < 44; i += 1) {
       var mid = (lo + hi) * 0.5;
       if (raw(mid)[1] > 0) lo = mid; else hi = mid;
@@ -562,6 +597,7 @@
 
   function elasticPair(t, state) {
     var f = state.frequency, d = state.decay, gain = state.elastic_gain;
+    t = clamp(finite(t, 0), 0, 1);
     var peak = elasticPeak(f, d);
     var den = -Math.expm1(-d);
     var envelope = d ? (Math.exp(-d * t) - Math.exp(-d)) / den : 1 - t;
@@ -569,34 +605,45 @@
     var w = TAU * f;
     var raw = 1 - envelope * Math.cos(w * t);
     var speed = -slope * Math.cos(w * t) + w * envelope * Math.sin(w * t);
+    if (t >= 1) return [1, gain * speed];
     if (t < peak[0]) {
       var scale = (1 + gain * (peak[1] - 1)) / peak[1];
-      return [raw * scale, speed * scale];
+      return [t <= 0 ? 0 : raw * scale, speed * scale];
     }
     return [1 + gain * (raw - 1), gain * speed];
   }
 
+  function bounceIndex(c, d, t) {
+    var arg = 1 - (1 - c) * (t / d + 0.5);
+    if (!(arg > 0)) return -1;
+    return Math.max(0, Math.floor(Math.log(arg) / Math.log(c) + 1e-12));
+  }
+
+  function bounceCutoff(c, d) {
+    var settle = d * (1 / (1 - c) - 0.5);
+    if (settle <= 1) return settle;
+    var endK = bounceIndex(c, d, 1);
+    if (endK < 1) return 1;
+    var cutoff = d * ((1 - Math.pow(c, endK)) / (1 - c) - 0.5);
+    return cutoff > 0 && cutoff <= 1 ? cutoff : 1;
+  }
+
   function bouncePair(t, state) {
     var c = state.restitution, d = state.bounce_period;
-    if (c < 1e-10) {
+    if (!(d > 0) || !isFinite(d)) return [1, 0];
+    if (!(c >= 1e-10)) {
       if (t >= d * 0.5) return [1, 0];
       return [4 * (t / d) * (t / d), 8 * t / (d * d)];
     }
+    if (!(c < 1)) c = Math.sqrt(0.999);
     var settle = d * (1 / (1 - c) - 0.5);
     if (t >= settle) return [1, 0];
-    var q = t / d;
-    var arg = 1 - (1 - c) * (q + 0.5);
-    if (arg <= 0) return [1, 0];
-    var k = Math.max(0, Math.floor(Math.log(arg) / Math.log(c) + 1e-12));
-    if (settle > 1) {
-      var endArg = Math.max(1e-300, 1 - (1 - c) * (1 / d + 0.5));
-      var endK = Math.max(0, Math.floor(Math.log(endArg) / Math.log(c)));
-      var cutoff = d * ((1 - Math.pow(c, endK)) / (1 - c) - 0.5);
-      if (t >= cutoff) return [1, 0];
-    }
-    var center = (1 - Math.pow(c, k)) / (1 - c) - 0.5 + Math.pow(c, k) * 0.5;
-    var offset = q - center;
-    return [1 + 4 * offset * offset - Math.pow(c, 2 * k), 8 * offset / d];
+    if (settle > 1 && t >= bounceCutoff(c, d)) return [1, 0];
+    var k = bounceIndex(c, d, t);
+    if (k < 0) return [1, 0];
+    var ck = Math.pow(c, k);
+    var offset = t / d - ((1 - ck) / (1 - c) - 0.5 + ck * 0.5);
+    return [1 + 4 * offset * offset - ck * ck, 8 * offset / d];
   }
 
   function directedPair(t, state) {
@@ -624,15 +671,7 @@
       var single = d * 0.5;
       if (single > 0 && single < 1) events.push(single);
     } else {
-      var settle = d * (1 / (1 - c) - 0.5);
-      var cutoff;
-      if (settle <= 1) {
-        cutoff = settle;
-      } else {
-        var endArg = Math.max(1e-300, 1 - (1 - c) * (1 / d + 0.5));
-        var endK = Math.max(0, Math.floor(Math.log(endArg) / Math.log(c)));
-        cutoff = endK ? Math.min(1, d * ((1 - Math.pow(c, endK)) / (1 - c) - 0.5)) : 1;
-      }
+      var cutoff = bounceCutoff(c, d);
       var pixelU = width === undefined
         ? 2 / Math.max(128, state.precision)
         : 2 / Math.max(64, finite(width, 64) - 32);
@@ -691,13 +730,12 @@
       return normalize(multi);
     }
     if (state.mode === 'bezier') {
-      return normalize({
-        mode: 'bezier',
-        x1: 1 - state.x2,
-        y1: 1 - state.y2,
-        x2: 1 - state.x1,
-        y2: 1 - state.y1
-      });
+      var single = copy(state);
+      single.x1 = 1 - state.x2;
+      single.y1 = 1 - state.y2;
+      single.x2 = 1 - state.x1;
+      single.y2 = 1 - state.y1;
+      return normalize(single);
     }
     var next = copy(state);
     next.direction = state.direction === 'in' ? 'out' : state.direction === 'out' ? 'in' : 'inout';
@@ -735,6 +773,55 @@
     return result;
   }
 
+  // Maps a Velo state to VeloPhysics' 0..100 parameter contract.
+  // direction 'inout' reports side 'OUT'; callers split inout into two halves.
+  function toPhysicsParams(input) {
+    var state = normalize(input);
+    return {
+      side: state.direction === 'in' ? 'IN' : 'OUT',
+      amp: clamp(state.elastic_gain * 100, 0, 100),
+      stiff: clamp(state.stiff * 100, 0, 100),
+      settle: clamp(state.settle * 100, 0, 100),
+      bounce: clamp(state.restitution * 100, 0, 100),
+      heavy: clamp(state.heavy * 100, 0, 100),
+      'throw': 0,
+      first: clamp(state.first_bounce * 100, 0, 100),
+      main: null
+    };
+  }
+
+  function tryRequire(id) {
+    try {
+      return require(id);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function resolvePhysics() {
+    try {
+      if (typeof VeloPhysics !== 'undefined' && VeloPhysics && typeof VeloPhysics.plan === 'function') return VeloPhysics;
+      if (typeof require === 'function') {
+        var loaded = tryRequire('./physics-plan.js');
+        if (loaded && loaded.VeloPhysics && typeof loaded.VeloPhysics.plan === 'function') return loaded.VeloPhysics;
+        if (loaded && typeof loaded.plan === 'function') return loaded;
+      }
+    } catch (error) {
+      return null;
+    }
+    return null;
+  }
+
+  function physicsPlan(input, dtFrames) {
+    var state = normalize(input);
+    if (state.mode === 'bezier') return null;
+    var frames = Number(dtFrames);
+    if (!isFinite(frames) || frames < 2) return null;
+    var physics = resolvePhysics();
+    if (!physics) return null;
+    return physics.plan(state.mode === 'elastic' ? 'ELASTIC' : 'BOUNCE', 1, frames, toPhysicsParams(state));
+  }
+
   return {
     MODEL: MODEL,
     MAX_SEGMENTS: MAX_SEGMENTS,
@@ -760,6 +847,8 @@
     sample: sample,
     reverse: reverse,
     nativeEase: nativeEase,
-    serializable: serializable
+    serializable: serializable,
+    toPhysicsParams: toPhysicsParams,
+    physicsPlan: physicsPlan
   };
 }));

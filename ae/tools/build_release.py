@@ -22,13 +22,35 @@ PANEL_FILES = (
     'js/CSInterface.js',
     'js/curve-model.js',
     'js/i18n.js',
+    'js/physics-plan.js',
     'js/main.js',
     'js/theme.js',
     'jsx/hostscript.jsx',
 )
 GUIDE_FILES = ('README.md', 'README.en.md', 'THIRD_PARTY_NOTICES.md')
 LINK = re.compile(r'!?\[[^\]]*\]\(([^)]+)\)')
-FORBIDDEN = re.compile(r'/Users/|/home/|private/verification|\.kimi-code|BEGIN [A-Z ]*PRIVATE KEY|ghp_[A-Za-z0-9]|github_pat_')
+# Private paths, local planning docs, credentials and reference-product identifiers
+# must never reach a release archive. `tease` and `T Ease` use letter boundaries so
+# legitimate identifiers such as `outEase` or `let easeBuffer` are not rejected.
+FORBIDDEN = re.compile(
+    r'/Users/'
+    r'|/home/'
+    r'|C:[\\/]Users[\\/]'
+    r'|private/'
+    r'|PROJECT\.md'
+    r'|PRODUCT\.md'
+    r'|\.tower'
+    r'|\.kimi-code'
+    r'|td仿ae拉曲线插件'
+    r'|(?<![A-Za-z])tease(?![A-Za-z])'
+    r'|(?<![A-Za-z])t\s+ease(?![A-Za-z])'
+    r'|easeline'
+    r'|motiontoolbox'
+    r'|BEGIN [A-Z ]*PRIVATE KEY'
+    r'|ghp_[A-Za-z0-9]'
+    r'|github_pat_',
+    re.IGNORECASE,
+)
 
 
 def version_info():
@@ -85,8 +107,9 @@ def payload(version):
     for name, data in entries.items():
         if PurePosixPath(name).is_absolute() or '..' in PurePosixPath(name).parts or '\\' in name:
             raise ValueError(f'Unsafe archive path: {name}')
-        if FORBIDDEN.search(data.decode('utf-8', errors='ignore')):
-            raise ValueError(f'Private or credential-like content in {name}')
+        match = FORBIDDEN.search(data.decode('utf-8', errors='ignore'))
+        if match:
+            raise ValueError(f'Private or credential-like content in {name}: {match.group(0)!r}')
     return entries
 
 

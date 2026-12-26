@@ -1,5 +1,9 @@
 # Velo — 原生 TouchDesigner 曲线编辑器
 
+[English](README_EN.md) · **简体中文**
+
+> 想找 **After Effects CEP 面板（v1.3.0）** 或项目总览？请前往[中文首页](README.zh-CN.md) · [Main README](README.md)。本页介绍独立的 TouchDesigner 原生 COMP（v1.1.0）。
+
 Velo 是原生 TD COMP，用于编辑 **Bezier、Elastic 和 Bounce** 曲线。全部界面与输出均使用原生 Panel、Text、Button、Script CHOP、Script SOP、Geometry 和 Render TOP，不使用 WebRender、HTML 浏览器、外部前端运行时，也不修改 TD 全局主题。
 
 ![Velo 主界面](docs/images/velo-main.png)
@@ -41,7 +45,7 @@ Velo 是原生 TD COMP，用于编辑 **Bezier、Elastic 和 Bounce** 曲线。�
 2. 解压后将 `Velo.tox` 拖入 TouchDesigner 网络。
 3. 将第一个 CHOP 输出接入需要渐暗信号的下游节点。
 
-`Velo_Demo.tox` 是同一组件的评估副本，并非功能删减版或不同构建。
+`Velo_Demo.tox` 是同一组件的评估副本，并非功能删减版或不同构建。TouchDesigner 一键安装器暂未提供。
 
 ## 输出与兼容性
 
@@ -66,6 +70,6 @@ for test in tools/test_*.py; do python3 "$test"; done
 bash tools/build_tox.sh
 ```
 
-本版本通过 69 项离线回归、重复一致构建和原生 TD 检查。关键帧导出已验证真实设置按钮、Animation COMP、`fade` 通道与可编辑 `keys` 表；不单独宣称已验收 Animation Editor 内的手动拖拽。
+v1.1.0 TouchDesigner 版本通过 69 项离线回归、重复一致构建和原生 TD 检查。关键帧导出已验证真实设置按钮、Animation COMP、`fade` 通道与可编辑 `keys` 表；不单独宣称已验收 Animation Editor 内的手动拖拽。
 
-详见[验证说明](docs/VERIFICATION.md)、[更新日志](CHANGELOG.md)与[发布说明](docs/RELEASE_NOTES.md)。后续维护者可先读 [AGENTS.md](AGENTS.md) 和 [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md)。
+详见[验证说明](docs/VERIFICATION.md)、[更新日志](CHANGELOG.md)与 [TouchDesigner 发布说明](docs/RELEASE_NOTES.md)。

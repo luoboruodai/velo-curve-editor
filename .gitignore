@@ -1,10 +1,14 @@
 PROJECT.md
+PRODUCT.md
 private/
+.tower/
+.alma-snapshots/
 .DS_Store
 *.bkp*
 __pycache__/
 *.pyc
 
 release/
+dist/
 ae/installer/payload/
 dist/installer-build/

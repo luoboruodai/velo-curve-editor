@@ -27,6 +27,8 @@ def build_payload(destination: Path) -> dict:
         name.removeprefix(f'{BUNDLE_ID}/'): hashlib.sha256(data).hexdigest()
         for name, data in entries.items() if name.startswith(f'{BUNDLE_ID}/')
     }
+    if set(files) != set(build_release.PANEL_FILES):
+        raise ValueError('Installer payload files differ from build_release.PANEL_FILES')
     documents = {
         name: hashlib.sha256(entries[name]).hexdigest()
         for name in build_release.GUIDE_FILES

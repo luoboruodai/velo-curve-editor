@@ -1,4 +1,4 @@
-# Velo 1.2.1 · Curve Editor for After Effects
+# Velo 1.3.0 · Curve Editor for After Effects
 
 [中文说明](README.md)
 
@@ -63,7 +63,7 @@ Restart AE after changing this preference. It enables local debug extensions; it
 3. Adjust the curve or choose a preset. Bezier supports value and speed views; then choose `Apply`.
 4. One AE undo restores the state before that application.
 
-Features include multi-segment shape-preserving insertion and deletion, tangent snapping, adaptive smoothing, multi-property application, EaseCopy, preset ordering/import/export, themes and four interface languages. Multi-segment Bezier now writes native keyframes and Temporal Ease at visible anchors for scalars and equal-length arrays rather than baking the whole curve. Visible spans containing shape-preserving hidden anchors use explicitly reported shape-preserving samples. AE clamps negative speeds on shared spatial properties such as Position to zero, so those spans also use local sampling instead of claiming unsupported native negative speeds. Elastic/Bounce and the legacy single-segment array path retain sampled keyframes.
+Features include multi-segment shape-preserving insertion and deletion, tangent snapping, adaptive smoothing, multi-property application, EaseCopy, preset ordering/import/export, themes and four interface languages. Multi-segment Bezier now writes native keyframes and Temporal Ease at visible anchors for scalars and equal-length arrays rather than baking the whole curve. Visible spans containing shape-preserving hidden anchors use explicitly reported shape-preserving samples. AE clamps negative speeds on shared spatial properties such as Position to zero, so those spans also use local sampling instead of claiming unsupported native negative speeds. Starting with 1.3.0, Elastic and Bounce write sparse physics keyframes by default (extrema only, with real tangents); turn this off in `Settings → Graph → Sparse physics keyframes`. Spans shorter than two frames, or plans that cannot be built, fall back to sampled keyframes automatically. Velo tags the intermediate keys it creates with a dedicated label so `Clear Baked` in the EaseCopy row removes only them and never your own keyframes. The legacy single-segment array path retains sampled keyframes.
 
 ## Validation and platform boundaries
 
@@ -76,7 +76,7 @@ Features include multi-segment shape-preserving insertion and deletion, tangent 
 
 These links require internet access; installation and normal use do not.
 
-- [v1.2.1 release notes and checksums](https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.2.1)
-- [Full English guide](https://github.com/luoboruodai/velo-curve-editor/blob/v1.2.1/README.md)
+- [v1.3.0 release notes and checksums](https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.3.0)
+- [Full English guide](https://github.com/luoboruodai/velo-curve-editor/blob/v1.3.0/README.md)
 - [中文指南](README.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)

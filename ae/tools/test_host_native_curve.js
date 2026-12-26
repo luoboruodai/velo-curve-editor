@@ -5,6 +5,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const HOST_JSX_PATH = process.env.VELO_HOST_JSX
+  ? path.resolve(process.env.VELO_HOST_JSX)
+  : path.join(__dirname, '../VeloAE/jsx/hostscript.jsx');
 let checks = 0;
 function check(condition, message) {
   assert.ok(condition, message);
@@ -24,18 +27,66 @@ class KeyframeEase {
   constructor(speed, influence) { this.speed = speed; this.influence = influence; }
 }
 const KeyframeInterpolationType = { LINEAR: 1, BEZIER: 2, HOLD: 3 };
+const PropertyValueType = { OneD: 6417, TwoD: 6416, ThreeD: 6414, TwoD_SPATIAL: 6415, ThreeD_SPATIAL: 6413, COLOR: 6418, SHAPE: 6423 };
+const PropertyType = { PROPERTY: 1, NAMED_GROUP: 2, INDEXED_GROUP: 3 };
+function cubic(a, b, c, d, t) {
+  const m = 1 - t;
+  return m * m * m * a + 3 * m * m * t * b + 3 * m * t * t * c + t * t * t * d;
+}
+function solveBezierX(x1, x2, u) {
+  let t = u;
+  for (let i = 0; i < 12; i += 1) {
+    const x = cubic(0, x1, x2, 1, t) - u;
+    if (Math.abs(x) < 1e-10) return t;
+    const m = 1 - t;
+    const dx = 3 * m * m * x1 + 6 * m * t * (x2 - x1) + 3 * t * t * (1 - x2);
+    if (Math.abs(dx) < 1e-10) break;
+    t -= x / dx;
+  }
+  let lo = 0; let hi = 1; t = u;
+  for (let i = 0; i < 40; i += 1) {
+    const x = cubic(0, x1, x2, 1, t);
+    if (Math.abs(x - u) < 1e-10) break;
+    if (x < u) lo = t; else hi = t;
+    t = (lo + hi) / 2;
+  }
+  return t;
+}
 class Property {
   constructor(name, times, values, easeDimensions = 0) {
     this.name = name;
+    this.matchName = name === 'Position' ? 'ADBE Position' : name === 'Opacity' ? 'ADBE Opacity' : `ADBE ${name}`;
     this.times = times.slice();
     this.values = clone(values);
     this.isSpatial = name === 'Position';
+    this.propertyType = PropertyType.PROPERTY;
+    this.canVaryOverTime = true;
+    this.propertyValueType = this.isSpatial
+      ? (this.dimensions === 2 ? PropertyValueType.TwoD_SPATIAL : PropertyValueType.ThreeD_SPATIAL)
+      : (typeof this.values[0] === 'number' ? PropertyValueType.OneD : (this.dimensions === 2 ? PropertyValueType.TwoD : PropertyValueType.ThreeD));
+    this.hasMin = name === 'Opacity';
+    this.minValue = 0;
+    this.hasMax = name === 'Opacity';
+    this.maxValue = 100;
+    this.unitsText = name === 'Opacity' ? 'percent' : name === 'Position' ? 'pixels' : '';
+    this.propertyDepth = 2;
+    this.propertyIndex = 1;
+    this.parentProperty = null;
+    this.layer = { stretch: 100, index: 1, name: 'Layer 1' };
     this.easeDimensions = easeDimensions || this.dimensions;
     this.selectedKeys = times.map((_, index) => index + 1);
     this.inEase = times.map(() => this.easeSide());
     this.outEase = times.map(() => this.easeSide());
     this.inType = times.map(() => KeyframeInterpolationType.BEZIER);
     this.outType = times.map(() => KeyframeInterpolationType.BEZIER);
+    this.labels = times.map(() => 0);
+    this.inSpatialTangent = times.map(() => Array.from({ length: this.dimensions }, () => 0));
+    this.outSpatialTangent = times.map(() => Array.from({ length: this.dimensions }, () => 0));
+    this.roving = times.map(() => false);
+    this.temporalContinuous = times.map(() => false);
+    this.temporalAutoBezier = times.map(() => false);
+    this.spatialContinuous = times.map(() => false);
+    this.spatialAutoBezier = times.map(() => false);
   }
   get numKeys() { return this.times.length; }
   get dimensions() { return typeof this.values[0] === 'number' ? 1 : this.values[0].length; }
@@ -43,6 +94,9 @@ class Property {
   index(index) { return index - 1; }
   keyTime(index) { return this.times[this.index(index)]; }
   keyValue(index) { return clone(this.values[this.index(index)]); }
+  keyLabel(index) { return this.labels[this.index(index)]; }
+  setLabelAtKey(index, label) { this.labels[this.index(index)] = label; }
+  keySelected(index) { return this.selectedKeys.indexOf(index) !== -1; }
   nearestKeyIndex(time) {
     let best = 0;
     for (let i = 1; i < this.times.length; i += 1) if (Math.abs(this.times[i] - time) < Math.abs(this.times[best] - time)) best = i;
@@ -55,16 +109,62 @@ class Property {
   keyInTemporalEase(index) { return this.inEase[this.index(index)].map(item => new KeyframeEase(item.speed, item.influence)); }
   keyOutTemporalEase(index) { return this.outEase[this.index(index)].map(item => new KeyframeEase(item.speed, item.influence)); }
   setTemporalEaseAtKey(index, incoming, outgoing) { this.setEase(index, incoming, outgoing); }
+  setTemporalContinuousAtKey(index, flag) { this.temporalContinuous[this.index(index)] = !!flag; }
+  setTemporalAutoBezierAtKey(index, flag) { this.temporalAutoBezier[this.index(index)] = !!flag; }
   keyInInterpolationType(index) { return this.inType[this.index(index)]; }
   keyOutInterpolationType(index) { return this.outType[this.index(index)]; }
   setInterpolationTypeAtKey(index, incoming, outgoing) {
     this.inType[this.index(index)] = incoming;
     this.outType[this.index(index)] = outgoing;
   }
+  isInterpolationTypeValid() { return true; }
+  keyInSpatialTangent(index) { return clone(this.inSpatialTangent[this.index(index)]); }
+  keyOutSpatialTangent(index) { return clone(this.outSpatialTangent[this.index(index)]); }
+  setSpatialTangentsAtKey(index, incoming, outgoing) {
+    if (incoming) this.inSpatialTangent[this.index(index)] = clone(incoming);
+    if (outgoing) this.outSpatialTangent[this.index(index)] = clone(outgoing);
+  }
+  setSpatialContinuousAtKey(index, flag) { this.spatialContinuous[this.index(index)] = !!flag; }
+  setSpatialAutoBezierAtKey(index, flag) { this.spatialAutoBezier[this.index(index)] = !!flag; }
+  setRovingAtKey(index, flag) { this.roving[this.index(index)] = !!flag; }
+  propertyGroup() { return this.layer; }
   setSelectedAtKey(index, selected) {
     const set = new Set(this.selectedKeys);
     if (selected) set.add(index); else set.delete(index);
     this.selectedKeys = [...set].sort((a, b) => a - b);
+  }
+  setValueAtKey(index, value) { this.values[this.index(index)] = clone(value); }
+  valueAtTime(time) {
+    if (!this.times.length) return 0;
+    if (time <= this.times[0]) return clone(this.values[0]);
+    if (time >= this.times[this.times.length - 1]) return clone(this.values[this.values.length - 1]);
+    let seg = 0;
+    while (seg < this.times.length - 2 && this.times[seg + 1] <= time) seg += 1;
+    const t0 = this.times[seg]; const t1 = this.times[seg + 1];
+    const dt = t1 - t0; const u = (time - t0) / dt;
+    const v0 = this.values[seg]; const v1 = this.values[seg + 1];
+    if (this.outType[seg] === KeyframeInterpolationType.HOLD || this.inType[seg + 1] === KeyframeInterpolationType.HOLD) return clone(v0);
+    let s = u;
+    if (this.outType[seg] === KeyframeInterpolationType.BEZIER && this.inType[seg + 1] === KeyframeInterpolationType.BEZIER) {
+      const oe = this.outEase[seg][0]; const ie = this.inEase[seg + 1][0];
+      let delta = typeof v0 === 'number' ? v1 - v0 : 0;
+      if (typeof v0 !== 'number') {
+        for (let d = 0; d < v0.length; d += 1) delta += (v1[d] - v0[d]) * (v1[d] - v0[d]);
+        delta = Math.sqrt(delta);
+      }
+      const x1 = oe.influence / 100; const x2 = 1 - ie.influence / 100;
+      if (Math.abs(delta) > 1e-12) {
+        const y1 = oe.speed * x1 * dt / delta;
+        const y2 = 1 - ie.speed * (ie.influence / 100) * dt / delta;
+        s = cubic(0, y1, y2, 1, solveBezierX(x1, x2, u));
+      }
+    }
+    if (typeof v0 === 'number') return v0 + (v1 - v0) * s;
+    if (!this.isSpatial) return v0.map((item, d) => item + (v1[d] - item) * s);
+    const s0 = v0; const s3 = v1;
+    const s1 = v0.map((item, d) => item + this.outSpatialTangent[seg][d]);
+    const s2 = v1.map((item, d) => item + this.inSpatialTangent[seg + 1][d]);
+    return s0.map((_, d) => cubic(s0[d], s1[d], s2[d], s3[d], s));
   }
   setValueAtTime(time, value) {
     let index = this.nearestKeyIndex(time);
@@ -78,6 +178,14 @@ class Property {
       this.outEase.splice(insertAt, 0, this.easeSide());
       this.inType.splice(insertAt, 0, KeyframeInterpolationType.BEZIER);
       this.outType.splice(insertAt, 0, KeyframeInterpolationType.BEZIER);
+      this.labels.splice(insertAt, 0, 0);
+      this.inSpatialTangent.splice(insertAt, 0, Array.from({ length: this.dimensions }, () => 0));
+      this.outSpatialTangent.splice(insertAt, 0, Array.from({ length: this.dimensions }, () => 0));
+      this.roving.splice(insertAt, 0, false);
+      this.temporalContinuous.splice(insertAt, 0, false);
+      this.temporalAutoBezier.splice(insertAt, 0, false);
+      this.spatialContinuous.splice(insertAt, 0, false);
+      this.spatialAutoBezier.splice(insertAt, 0, false);
       index = insertAt + 1;
     }
     this.selectedKeys = this.times.map((_, i) => i + 1);
@@ -85,19 +193,19 @@ class Property {
   }
   removeKey(index) {
     const at = this.index(index);
-    for (const key of ['times', 'values', 'inEase', 'outEase', 'inType', 'outType']) this[key].splice(at, 1);
+    for (const key of ['times', 'values', 'inEase', 'outEase', 'inType', 'outType', 'labels', 'inSpatialTangent', 'outSpatialTangent', 'roving', 'temporalContinuous', 'temporalAutoBezier', 'spatialContinuous', 'spatialAutoBezier']) this[key].splice(at, 1);
     this.selectedKeys = this.times.map((_, i) => i + 1);
   }
 }
 class CompItem {
-  constructor(properties) { this.selectedProperties = properties; this.frameDuration = 1 / 24; this.name = 'Synthetic native curve test'; }
+  constructor(properties) { this.selectedProperties = properties; this.frameDuration = 1 / 24; this.name = 'Synthetic native curve test'; this.id = 1; this.numLayers = 1; }
 }
 function hostWith(properties) {
   const comp = new CompItem(properties);
-  const app = { project: { activeItem: comp }, undoGroups: 0, endGroups: 0,
+  const app = { version: '24.3.0', project: { activeItem: comp, file: null, numItems: 1 }, undoGroups: 0, endGroups: 0,
     beginUndoGroup() { this.undoGroups += 1; }, endUndoGroup() { this.endGroups += 1; } };
-  const source = fs.readFileSync(path.join(__dirname, '../VeloAE/jsx/hostscript.jsx'), 'utf8');
-  const context = vm.createContext({ app, Property, CompItem, KeyframeEase, KeyframeInterpolationType });
+  const source = fs.readFileSync(HOST_JSX_PATH, 'utf8');
+  const context = vm.createContext({ app, Property, CompItem, KeyframeEase, KeyframeInterpolationType, PropertyValueType, PropertyType });
   hostContext = context;
   for (const property of properties) property.values = clone(property.values);
   const host = vm.runInNewContext(`${source}\nVeloAE;`, context);
@@ -240,7 +348,10 @@ const twoSegments = [
   close(property.values[1][0], 50);
   close(property.values[1][1], 60);
   close(property.values[1][2], 0);
-  close(property.outEase[0][0].speed, 50);
+  // Unified-spatial rule (1 temporal ease group): AE ease speed is px/sec along the motion path
+  // (arc length = dist(va, vb) on this straight half-span), NOT the X-only delta (50).
+  // [0,10,0] -> [50,60,0] over 1s at slope 1 gives hypot(50, 50) = 70.71 px/s (matches host.jsx:293).
+  close(property.outEase[0][0].speed, Math.hypot(50, 50));
   const read = call(host, 'readCurve');
   check(read.ok && read.curve.dimensions === 3 && read.curve.segments.length === 2, 'Shared ease objects are readable across all linked value dimensions');
   close(read.curve.segments[0][1][1], 0.1);
@@ -251,6 +362,6 @@ const twoSegments = [
   check(negative.ok && negative.bakedSegments === 2 && negative.methods[0].spatialSegments === 2, 'Shared spatial negative speeds use a disclosed local sampling fallback');
   check(negativeProperty.times.length > 3 && negativeProperty.times.length < 257, 'Spatial fallback is bounded and keeps explicit visible anchors instead of baking the full curve');
 }
-const hostSource = fs.readFileSync(path.join(__dirname, '../VeloAE/jsx/hostscript.jsx'), 'utf8');
+const hostSource = fs.readFileSync(HOST_JSX_PATH, 'utf8');
 check(!/[{,]\s*native\s*:/.test(hostSource), 'ExtendScript reserved native is never used as an unquoted object key');
 console.log(`1..${checks}`);

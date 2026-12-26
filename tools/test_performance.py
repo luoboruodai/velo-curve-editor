@@ -81,5 +81,29 @@ class PerformanceRegression(unittest.TestCase):
             m.update(c);count.clear();c.nodes['state_store'].text='{"grid_x":6}';m.update(c)
             self.assertEqual(count['grid_shape'],1)
             self.assertEqual(count['curve_values'],0)
+    def test_legacy_state_store_without_physics_params_keeps_cache(self):
+        c=Component()
+        c.nodes['state_store'].text='{"mode":"bounce","restitution":0.99,"bounce_period":0.0001}'
+        with patch.object(m,'normalized_state',wraps=m.normalized_state) as norm:
+            s=m.state_from_component(c)
+            self.assertEqual((s['stiff'],s['settle'],s['heavy'],s['first_bounce'],s['sparse_keys']),(0.5,0.5,0.5,0.5,True))
+            m.state_from_component(c)
+            self.assertEqual(norm.call_count,1)
+    def test_hardened_extreme_sampling_stays_fast_and_finite(self):
+        import math,time
+        cases=[
+            m.normalized_state({'mode':'bezier','x1':0.0,'y1':8.0,'x2':0.0,'y2':-8.0}),
+            m.normalized_state({'mode':'bezier','x1':1.0,'y1':8.0,'x2':1.0,'y2':-8.0}),
+            m.normalized_state({'mode':'elastic','frequency':10.0,'decay':1.0,'elastic_gain':1.0}),
+            m.normalized_state({'mode':'bounce','restitution':math.sqrt(0.999),'bounce_period':1e-4}),
+        ]
+        start=time.perf_counter()
+        for _ in range(10):
+            for state in cases:
+                values,_=m.sample_curve(state)
+                self.assertEqual(len(values),m.SAMPLES)
+                self.assertEqual((values[0],values[-1]),(0.0,1.0))
+                self.assertTrue(all(math.isfinite(v) for v in values))
+        self.assertLess(time.perf_counter()-start,1.0)
 
 if __name__=='__main__':unittest.main()

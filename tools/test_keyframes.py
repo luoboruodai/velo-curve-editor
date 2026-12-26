@@ -1,5 +1,5 @@
 """U017 multi-keyframe value/velocity model tests (no TD required)."""
-import copy,math,sys,unittest
+import copy,json,math,sys,unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -177,6 +177,54 @@ class BezierHandleFreedom(unittest.TestCase):
         self.assertGreaterEqual(state['view_xmax'],1.2)
         self.assertGreaterEqual(state['view_ymax'],8.5)
         self.assertIsNone(cache['drag'])
+
+
+class PhysicsParametersAndInversion(unittest.TestCase):
+    PHYSICS_KEYS=('stiff','settle','heavy','first_bounce')
+
+    def test_optional_physics_params_default_clamp_and_legacy_load(self):
+        base=m.normalized_state()
+        for key in self.PHYSICS_KEYS:self.assertEqual(base[key],0.5)
+        self.assertIs(base['sparse_keys'],True)
+        clamped=m.normalized_state({'stiff':-3,'settle':7,'heavy':float('nan'),'first_bounce':float('inf'),'sparse_keys':'yes'})
+        self.assertEqual((clamped['stiff'],clamped['settle'],clamped['heavy'],clamped['first_bounce']),(0.0,1.0,0.5,0.5))
+        self.assertIs(clamped['sparse_keys'],True)
+        self.assertIs(m.normalized_state({'sparse_keys':False})['sparse_keys'],False)
+        # Older presets and .tox state payloads without the new keys load with safe defaults.
+        for name in m.PRESETS:
+            state=m.preset_state(name)
+            for key in self.PHYSICS_KEYS:self.assertEqual(state[key],0.5,name)
+            self.assertIs(state['sparse_keys'],True,name)
+        v3=m.loads_state('{"format":"td-curve-editor","version":3,"curve":{"mode":"elastic","direction":"in","bezier":[0.3,0.3,0.7,0.7],"elastic_gain":0.7,"frequency":3.0,"decay":6.0}}')
+        self.assertEqual((v3['stiff'],v3['settle'],v3['heavy'],v3['first_bounce'],v3['sparse_keys']),(0.5,0.5,0.5,0.5,True))
+        v4=json.loads(m.dumps_state(m.normalized_state({'mode':'bounce'})))
+        for key in self.PHYSICS_KEYS+('sparse_keys',):v4['curve'].pop(key)
+        legacy=m.loads_state(json.dumps(v4))
+        self.assertEqual((legacy['stiff'],legacy['settle'],legacy['heavy'],legacy['first_bounce'],legacy['sparse_keys']),(0.5,0.5,0.5,0.5,True))
+
+    def test_optional_physics_params_roundtrip_without_changing_chop_output(self):
+        for mode in ('bezier','elastic','bounce'):
+            state=m.normalized_state({'mode':mode,'stiff':0.1,'settle':0.9,'heavy':0.25,'first_bounce':0.75,'sparse_keys':False})
+            restored=m.loads_state(m.dumps_state(state))
+            for key in self.PHYSICS_KEYS+('sparse_keys',):self.assertEqual(restored[key],state[key])
+            values,_=m.sample_curve(state)
+            self.assertEqual(len(values),m.SAMPLES)
+            self.assertEqual((values[0],values[-1]),(0.0,1.0))
+            default_values,_=m.sample_curve(m.normalized_state({'mode':mode}))
+            self.assertEqual(values,default_values)
+
+    def test_bezier_inversion_converges_at_vertical_tangents(self):
+        for x1,x2 in ((0.0,0.0),(1.0,1.0),(0.0,1.0),(1.0,0.0)):
+            for y1,y2 in ((0.0,1.0),(8.0,-8.0),(1.0,0.0)):
+                state=m.normalized_state({'mode':'bezier','x1':x1,'y1':y1,'x2':x2,'y2':y2})
+                points=m._segment_points(state,0)
+                probes=[1e-14,1e-10,1e-7,1e-4,0.5,1-1e-4,1-1e-7,1-1e-10,1-1e-14]+[i/256 for i in range(1,256)]
+                for u in probes:
+                    t=m._cubic_parameter_x(points,u)
+                    self.assertLessEqual(abs(m._cubic(points,t)[0]-u),1e-9,(x1,x2,y1,y2,u))
+                values,_=m.sample_curve(state)
+                self.assertEqual((values[0],values[-1]),(0.0,1.0))
+                self.assertTrue(all(math.isfinite(v) for v in values))
 
 
 if __name__=='__main__':unittest.main()

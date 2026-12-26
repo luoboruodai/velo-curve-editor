@@ -79,4 +79,54 @@ for (const u of [0.1, 0.3, 0.49, 0.51, 0.7, 0.9]) {
   maximumDerivativeError = Math.max(maximumDerivativeError, Math.abs(numerical - model.valueAndSpeed(finiteDifferenceState, u)[1]));
 }
 check(maximumDerivativeError < 2e-5, 'analytic multi-segment speeds agree with finite differences away from anchors');
+
+const anchorState = model.normalize({ mode: 'bezier', segments: [
+  [[0, 0], [0.1, 0.5], [0.2, 0.9], [0.3, 0.4]],
+  [[0.3, 0.4], [0.4, 0.1], [0.6, 0.8], [0.7, 0.7]],
+  [[0.7, 0.7], [0.8, 0.9], [0.9, 0.95], [1, 1]]
+] });
+for (let i = 0; i < anchorState.segments.length - 1; i += 1) {
+  const left = anchorState.segments[i];
+  const right = anchorState.segments[i + 1];
+  const anchorX = left[3][0];
+  const leftSpeed = (left[3][1] - left[2][1]) / (left[3][0] - left[2][0]);
+  const rightSpeed = (right[1][1] - right[0][1]) / (right[1][0] - right[0][0]);
+  const at = model.valueAndSpeed(anchorState, anchorX);
+  check(at[0] === left[3][1] && right[0][1] === left[3][1], `exact interior anchor ${anchorX} returns the left segment endpoint value`);
+  close(at[1], leftSpeed, 1e-9);
+  check(Math.abs(leftSpeed - rightSpeed) > 0.5, `broken tangent at ${anchorX} distinguishes left from right speed`);
+  close(model.valueAndSpeed(anchorState, anchorX - 1e-12)[0], at[0], 1e-9);
+  close(model.valueAndSpeed(anchorState, anchorX + 1e-12)[0], at[0], 1e-9);
+  close(model.valueAndSpeed(anchorState, anchorX - 1e-12)[1], at[1], 1e-5);
+  const repeated = Array.from({ length: 8 }, () => model.valueAndSpeed(anchorState, anchorX));
+  check(repeated.every((pair) => pair[0] === at[0] && pair[1] === at[1]), `repeated evaluation at anchor ${anchorX} never flickers between segments`);
+}
+const reversedAnchors = model.reverse(anchorState);
+for (let i = 0; i < anchorState.segments.length - 1; i += 1) {
+  const anchorX = anchorState.segments[i][3][0];
+  close(model.valueAndSpeed(reversedAnchors, 1 - anchorX)[0], 1 - model.valueAndSpeed(anchorState, anchorX)[0], 1e-12);
+}
+
+const verticalSegments = model.normalize({ mode: 'bezier', segments: [
+  [[0, 0], [0, 0.6], [0, 0.9], [0.5, 0.5]],
+  [[0.5, 0.5], [0.5, 0.2], [0.5, 0.7], [1, 1]]
+] });
+const cubicY = (segment, t) => {
+  const mt = 1 - t;
+  return mt * mt * mt * segment[0][1] + 3 * mt * mt * t * segment[1][1] + 3 * mt * t * t * segment[2][1] + t * t * t * segment[3][1];
+};
+for (const u of [1e-15, 1e-12, 1e-9, 1e-6, 0.01, 0.2, 0.5, 0.8, 0.99, 1 - 1e-6, 1 - 1e-9, 1 - 1e-12, 1 - 1e-15]) {
+  const [value, speed] = model.valueAndSpeed(verticalSegments, u);
+  const expected = u <= 0.5
+    ? cubicY(verticalSegments.segments[0], Math.cbrt(u / 0.5))
+    : cubicY(verticalSegments.segments[1], Math.cbrt((u - 0.5) / 0.5));
+  close(value, expected, 1e-9);
+  check(!Number.isNaN(speed), `vertical-tangent segment speed at ${u} is never NaN`);
+}
+const verticalSplit = model.splitAt(verticalSegments, 0.25);
+check(model.validSegments(verticalSplit.segments) && verticalSplit.segments.length === 3, 'splitting a vertical-tangent multi-segment curve produces valid segments');
+const verticalBefore = model.sample(verticalSegments, 513).values;
+const verticalAfter = model.sample(verticalSplit, 513).values;
+check(maximumDifference(verticalBefore, verticalAfter) < 1e-10, 'splitting a vertical-tangent multi-segment curve preserves the sampled values');
+
 console.log(`1..${checks}`);

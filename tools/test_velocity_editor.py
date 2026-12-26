@@ -142,4 +142,63 @@ class PresetIdentity(unittest.TestCase):
         self.assertTrue(m.same_curve(first['curve'],second['curve']))
         self.assertNotEqual(first['name'],second['name'])
 
+class PhysicsHardeningRegression(unittest.TestCase):
+    def test_stationary_point_speed_falls_back_to_higher_derivatives(self):
+        # dx == dy == 0 at t=0 with non-zero d2x,d2y recovers the finite slope d2y/d2x.
+        self.assertAlmostEqual(cm.bezier_speed(0.0,0.0,0.0,0.5,0.25,0.0,0.0),0.5)
+        # d2x == d2y == 0 falls through to the third derivative (x(t)=y(t)=t^3 -> slope 1).
+        self.assertAlmostEqual(cm.bezier_speed(0.0,0.0,0.0,0.0,0.0,0.0,0.0),1.0)
+        # A genuinely vertical tangent (d2x == 0, d2y != 0) stays infinite, matching AE.
+        self.assertEqual(cm.bezier_speed(0.0,0.0,0.0,0.0,0.5,0.0,0.0),math.inf)
+        # Non-finite speed controls never poison the velocity table.
+        values,speeds,_=cm.velocity_value_table({'vx1':float('nan'),'vy1':float('inf'),'vx2':None,'vy2':'x'})
+        self.assertEqual((values[0],values[-1]),(0.0,1.0))
+        self.assertTrue(all(math.isfinite(v) for v in values+speeds))
+
+    def test_bounce_cutoff_continuity_and_exact_endpoint(self):
+        sq=math.sqrt(0.999)
+        checked=0
+        for ci in (50,100,180,199,200):
+            c=sq*ci/200.0
+            for d in (1e-4,1e-3,0.01,0.05,0.2,0.5,1.0,2.0):
+                if d*(1/(1-c)-.5)<=1:continue
+                cutoff=cm.bounce_cutoff(c,d)
+                self.assertLessEqual(cutoff,1.0)
+                s=m.normalized_state({'mode':'bounce','direction':'out','restitution':c,'bounce_period':d})
+                before,_=cm.bounce_pair(cutoff-1e-12,s)
+                at,at_speed=cm.bounce_pair(cutoff,s)
+                self.assertLessEqual(abs(at-before),1e-6,(c,d,cutoff))
+                self.assertEqual((at,at_speed),(1.0,0.0))
+                self.assertEqual(cm.bounce_pair(1.0,s),(1.0,0.0))
+                values,speeds=m.sample_curve(s)
+                self.assertEqual((values[0],values[-1]),(0.0,1.0))
+                self.assertEqual(speeds[-1],0.0)
+                checked+=1
+        self.assertGreaterEqual(checked,20)
+
+    def test_extreme_parameters_stay_finite_and_hidden_sliders_inert(self):
+        extremes=[
+            {'mode':'bounce','restitution':math.sqrt(0.999),'bounce_period':1e-4},
+            {'mode':'bounce','restitution':1.0,'bounce_period':0.5},
+            {'mode':'bounce','restitution':0.5,'bounce_period':0.0},
+            {'mode':'elastic','frequency':10.0,'decay':1.0,'elastic_gain':1.0},
+            {'mode':'elastic','frequency':0.5,'decay':1.0,'elastic_gain':0.0},
+            {'mode':'elastic','frequency':10.0,'decay':20.0,'elastic_gain':0.5},
+        ]
+        for raw in extremes:
+            # Raw (un-normalized) model calls must never raise or return NaN/Inf.
+            if raw['mode']=='bounce':
+                for u in (0.0,1e-9,0.37,0.5,1-1e-9,1.0):
+                    value,speed=cm.bounce_pair(u,raw)
+                    self.assertTrue(math.isfinite(value) and math.isfinite(speed),(raw,u))
+            for direction in ('in','out','inout'):
+                s=m.normalized_state(dict(raw,direction=direction,stiff=0.0,settle=1.0,heavy=1.0,first_bounce=0.0,sparse_keys=False))
+                values,speeds=m.sample_curve(s)
+                self.assertEqual(len(values),m.SAMPLES)
+                self.assertEqual((values[0],values[-1]),(0.0,1.0))
+                self.assertTrue(all(math.isfinite(v) for v in values+speeds),(raw,direction))
+                for group in (3,4):
+                    self.assertIsNone(m.parameter_control(s,group))
+                    self.assertEqual(m.slider_display_ratio(s,group),0)
+
 if __name__=='__main__':unittest.main()

@@ -46,10 +46,18 @@
           <div id="elasticParamsPanel" class="param-group slider-only" hidden>
             <label><span data-i18n="param.amplitude">幅度</span> <output id="ampValue">0.50</output><input id="ampSlider" type="range" min="0" max="100" value="50" title="幅度" aria-label="幅度" data-i18n-title="param.amplitude" data-i18n-aria-label="param.amplitude"></label>
             <label><span data-i18n="param.frequency">频率</span> <output id="freqValue">2.00</output><input id="freqSlider" type="range" min="50" max="1000" value="200" title="频率" aria-label="频率" data-i18n-title="param.frequency" data-i18n-aria-label="param.frequency"></label>
+            <div class="param-subgroup">
+              <label><span data-i18n="param.stiffness">刚度</span> <output id="stiffValue">0.50</output><input id="stiffSlider" type="range" min="0" max="100" value="50" title="刚度" aria-label="刚度" data-i18n-title="param.stiffness" data-i18n-aria-label="param.stiffness"></label>
+              <label><span data-i18n="param.settle">收敛</span> <output id="settleValue">0.50</output><input id="settleSlider" type="range" min="0" max="100" value="50" title="收敛" aria-label="收敛" data-i18n-title="param.settle" data-i18n-aria-label="param.settle"></label>
+            </div>
           </div>
           <div id="bounceParamsPanel" class="param-group slider-only" hidden>
             <label><span data-i18n="param.restitution">恢复系数</span> <output id="corValue">0.50</output><input id="corSlider" type="range" min="0" max="100" value="50" title="恢复系数" aria-label="恢复系数" data-i18n-title="param.restitution" data-i18n-aria-label="param.restitution"></label>
             <label><span data-i18n="param.period">周期</span> <output id="periodValue">0.50</output><input id="periodSlider" type="range" min="0" max="200" value="50" title="周期" aria-label="周期" data-i18n-title="param.period" data-i18n-aria-label="param.period"></label>
+            <div class="param-subgroup">
+              <label><span data-i18n="param.heavy">重力</span> <output id="heavyValue">0.50</output><input id="heavySlider" type="range" min="0" max="100" value="50" title="重力" aria-label="重力" data-i18n-title="param.heavy" data-i18n-aria-label="param.heavy"></label>
+              <label><span data-i18n="param.firstBounce">首弹</span> <output id="firstBounceValue">0.50</output><input id="firstBounceSlider" type="range" min="0" max="100" value="50" title="首弹" aria-label="首弹" data-i18n-title="param.firstBounce" data-i18n-aria-label="param.firstBounce"></label>
+            </div>
           </div>
         </section>
 
@@ -74,6 +82,7 @@
               <button id="easeCopyValueBtn" title="只粘贴数值，保留缓动" data-i18n="ease.pasteValue" data-i18n-title="ease.pasteValueTitle">粘贴数值</button>
               <button id="easeCopyPassBtn" aria-pressed="false" title="保留左右速度连续的内部关键帧" data-i18n="ease.pass" data-i18n-title="ease.passTitle">直通</button>
               <button id="easeCopyClearBtn" title="清空复制缓冲区，不修改 AE" data-i18n="ease.clear" data-i18n-title="ease.clearTitle">清空</button>
+              <button id="clearBakedBtn" title="清除 Velo 烘焙生成的中间关键帧" data-i18n="ease.clearBaked" data-i18n-title="ease.clearBakedTitle">清除烘焙</button>
             </div>
           </section>
         </div>
@@ -165,6 +174,7 @@
             <label class="setting-row" for="speedToggle"><span data-i18n="settings.speedBackground">贝塞尔速度背景</span>
               <span class="switch"><input id="speedToggle" type="checkbox" checked><span class="switch-track"></span></span>
             </label>
+            <label class="setting-row" for="sparseKeysToggle" title="为 Elastic / Bounce 仅写入极值关键帧，跨度不足时自动回退为烘焙采样" data-i18n-title="settings.sparseKeysHint"><span data-i18n="settings.sparseKeys">物理稀疏关键帧</span><span class="switch"><input id="sparseKeysToggle" type="checkbox" checked><span class="switch-track"></span></span></label>
             <label class="setting-row" for="speedStrength"><span data-i18n="settings.backgroundStrength">背景强度</span> <span class="setting-slider"><input id="speedStrength" type="range" min="5" max="65" value="28"><output id="speedStrengthValue">28%</output></span></label>
             <button id="fitCurveBtn" class="secondary-btn full-width" data-i18n="settings.fitCurve">适配当前曲线</button>
           </fieldset>
@@ -218,6 +228,7 @@
   <script src="js/curve-model.js"></script>
   <script src="js/i18n.js"></script>
   <script src="js/theme.js"></script>
+  <script src="js/physics-plan.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>
