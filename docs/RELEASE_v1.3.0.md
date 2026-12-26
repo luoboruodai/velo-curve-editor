@@ -47,7 +47,7 @@ Velo 1.3.0 为 After Effects 带来物理曲线稀疏关键帧、更稳健的宿
 | 层级 | 结果 |
 |---|---|
 | AE 离线回归与打包检查 | **3020/3020 通过**（14 个 JS 套件 2561 项 + 4 个 Python 套件 459 项） |
-| 安装器事务／资源／布局测试 | **35/35 通过**（核心事务 25 + 资源与布局 10） |
+| 安装器事务／资源／布局测试 | **36/36 通过**（核心事务 25 + 资源与布局 11） |
 | TouchDesigner 离线回归 | **77/77 通过**（8 个套件） |
 | 本机 macOS CEP 替换校验 | **10/10 面板文件**与发布清单逐字节一致，无 `.debug` |
 | 真实 AE 宿主交互检查（macOS） | 本版本未重新在交互式宿主中复测；既有宿主实测来自 v1.2.1（AE 2026 `26.5x89`） |
@@ -115,7 +115,7 @@ Velo 1.3.0 brings physics sparse keyframes, hardened After Effects writes, a Cle
 | Layer | Result |
 |---|---|
 | AE offline regression & package checks | **3020/3020 pass** (2561 JS assertions in 14 suites + 459 Python checks in 4 suites) |
-| Installer transaction / resource / layout tests | **35/35 pass** (25 core + 10 assets) |
+| Installer transaction / resource / layout tests | **36/36 pass** (25 core + 11 assets) |
 | TouchDesigner offline regressions | **77/77 pass** (8 suites) |
 | Local macOS CEP replacement check | **10/10 panel files** match the release manifest byte-for-byte, no `.debug` |
 | Real After Effects host checks (macOS) | Not re-run in an interactive host for this release; prior host coverage is from v1.2.1 on After Effects 2026 (`26.5x89`) |

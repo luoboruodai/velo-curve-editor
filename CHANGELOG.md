@@ -26,11 +26,13 @@
 - **时间拉伸与倒放图层（AE）：** 写入关键帧时正确换算图层拉伸与倒放时间，曲线落在预期帧上。
 - **属性范围钳制（AE）：** 在 AE 定义了属性上下限时将写入值钳制在合法范围内，不再写入越界数值。
 - **空间切线与 Orientation 安全（AE）：** 对空间切线与 Orientation（方向）属性增加写入保护，拒绝不受支持的写入并给出明确状态提示。
+- **Installer privacy scan (macOS CI):** the archive scanner no longer flags CPython's own bundled runtime strings (such as the `ntpath` doctest `C:/Users/Barney` or toolchain `/private/tmp` build flags) inside `base_library.zip` and `Contents/Frameworks`, while keeping full checks on all first-party payload files, member names, credentials and workstation paths.
+- **安装器隐私扫描（macOS CI）：** 归档扫描不再把打包运行时自带的 CPython 字符串（如 `ntpath` doctest 中的 `C:/Users/Barney`、工具链 `/private/tmp` 构建参数）误判为泄露；第一方面板文件、成员路径、凭据与本机路径检查保持完整。
 
 ### Verification
 
 - AE offline & package checks: 3020/3020 pass (2561 JS assertions across 14 suites + 459 Python checks across 4 suites)
-- Installer transaction / resource / layout tests: 35/35 pass (25 core + 10 assets)
+- Installer transaction / resource / layout tests: 36/36 pass (25 core + 11 assets)
 - TouchDesigner offline regressions: 77/77 pass (8 suites)
 - Local macOS CEP install: replaced from the release ZIP, 10/10 panel files verified byte-for-byte against `VeloAE_v1.3.0_macOS_Windows.manifest.json`
 - Real After Effects host checks (macOS): not re-run in an interactive host for this release; prior host coverage is from v1.2.1 on After Effects 2026 (`26.5x89`)
