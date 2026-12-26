@@ -264,6 +264,15 @@ class InstallerApp:
         self.widgets.append((widget, key))
         return widget
 
+    def _help_label(self, parent):
+        # Reserve two lines so zh (1 line) and en (2 lines at Windows 96 DPI)
+        # keep the same height and the window never jumps on language toggle.
+        return self.tk.Label(
+            parent, bg=CARD, fg=MUTED, font=(self.family, 10),
+            wraplength=510, justify='left', anchor='w', height=2,
+            bd=0, highlightthickness=0,
+        )
+
     def _link(self, parent, command, color: str):
         label = self.tk.Label(parent, text=' ', bg=BG, fg=color, font=(self.family, 10, 'underline'), cursor='hand2', bd=0, highlightthickness=0)
         label.bind('<Button-1>', lambda _event: command())
@@ -325,7 +334,7 @@ class InstallerApp:
         self.path_entry.grid(row=1, column=0, sticky='ew', pady=(9, 0), padx=(0, 8))
         self.browse_button = self._register(self.ttk.Button(location, command=self._browse), 'browse')
         self.browse_button.grid(row=1, column=1, pady=(9, 0))
-        self._register(self.ttk.Label(location, style='Muted.Card.TLabel', wraplength=510), 'pathHelp').grid(row=2, column=0, columnspan=2, sticky='w', pady=(8, 0))
+        self._register(self._help_label(location), 'pathHelp').grid(row=2, column=0, columnspan=2, sticky='w', pady=(8, 0))
         self.action_controls.extend([self.path_entry, self.browse_button])
 
         options = self.ttk.Frame(outer, style='Card.TFrame', padding=12)
@@ -337,7 +346,7 @@ class InstallerApp:
         self.debug_check.grid(row=1, column=0, sticky='w', pady=(8, 0))
         self.csxs_select = self.ttk.Combobox(options, textvariable=self.csxs, values=['7', '8', '9', '10', '11', '12'], state='disabled', width=4)
         self.csxs_select.grid(row=1, column=1, sticky='e', pady=(8, 0))
-        self._register(self.ttk.Label(options, style='Muted.Card.TLabel', wraplength=510), 'debugHelp').grid(row=2, column=0, columnspan=2, sticky='w', pady=(7, 0))
+        self._register(self._help_label(options), 'debugHelp').grid(row=2, column=0, columnspan=2, sticky='w', pady=(7, 0))
         self.action_controls.extend([self.backup_check, self.debug_check, self.csxs_select])
 
         actions = self.ttk.Frame(outer)
