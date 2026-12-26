@@ -303,24 +303,24 @@ class InstallerCoreTests(unittest.TestCase):
                 widths.add(app.percent_label.winfo_reqwidth())
             self.assertEqual(len(widths), 1)
 
-            heights = set()
+            heights = {}
             for language in ('zh', 'en'):
                 app.language = language
                 app._refresh_text()
                 app._refresh_status()
-                heights.add(app.outer.winfo_reqheight())
+                heights[f'{language}:ready'] = app.outer.winfo_reqheight()
                 app._set_status(TEXT[language]['working'], '#f2b35d')
                 app._set_progress(45)
                 app.root.update_idletasks()
-                heights.add(app.outer.winfo_reqheight())
+                heights[f'{language}:working'] = app.outer.winfo_reqheight()
                 app.last_error = PermissionError(13, 'Permission denied')
                 app._render_error(app.last_error)
                 app.root.update_idletasks()
-                heights.add(app.outer.winfo_reqheight())
+                heights[f'{language}:error'] = app.outer.winfo_reqheight()
                 self.assertEqual(app.next_action, 'browse')
                 self.assertEqual(app.action_link.cget('text'), TEXT[language]['chooseFolder'])
                 app.last_error = None
-            self.assertEqual(len(heights), 1)
+            self.assertEqual(len(set(heights.values())), 1, f'layout height jumped (font={app.family}): {heights}')
 
             app.target_text.set('')
             app.root.update_idletasks()

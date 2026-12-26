@@ -222,9 +222,17 @@ class InstallerApp:
         style = self.ttk.Style(self.root)
         if 'clam' in style.theme_names():
             style.theme_use('clam')
-        family = 'PingFang SC' if sys.platform == 'darwin' else 'Segoe UI'
-        if family not in font.families(self.root):
-            family = 'TkDefaultFont'
+        # Pick a family that natively covers both Latin and Simplified Chinese so
+        # zh/en share identical line metrics. Segoe UI has no CJK glyphs: falling
+        # back per-run makes Chinese rows taller and the window jump on toggle.
+        if sys.platform == 'darwin':
+            candidates = ('PingFang SC', 'Helvetica Neue')
+        elif sys.platform == 'win32':
+            candidates = ('Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI')
+        else:
+            candidates = ('Noto Sans CJK SC', 'DejaVu Sans', 'Segoe UI')
+        available = set(font.families(self.root))
+        family = next((name for name in candidates if name in available), 'TkDefaultFont')
         self.family = family
         style.configure('TFrame', background=BG)
         style.configure('Card.TFrame', background=CARD)
