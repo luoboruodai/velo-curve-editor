@@ -56,11 +56,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # No pip install happens in this job; enabling pip caching makes the
+      # setup-python post-step fail when ~/.cache/pip does not exist.
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-          cache: 'pip'
-          cache-dependency-path: ae/installer/requirements-build.txt
       - name: JavaScript syntax
         shell: bash
         run: |
@@ -166,11 +166,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # No pip install happens in this job; see the note in the offline job.
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-          cache: 'pip'
-          cache-dependency-path: ae/installer/requirements-build.txt
       - name: Build from the reviewed commit
         run: python3 ae/tools/build_release.py
       - name: Check the installable ZIP
