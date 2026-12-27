@@ -71,7 +71,7 @@ class ThemeRegression(unittest.TestCase):
         for name in ('page_interface','loc_right','fit'):
             self.assert_rgb(q['dialog_targets'][name] and nodes['dlg_'+name+'_bg'].par,'bgcolor',amber)
         self.assertEqual(q['dialog_targets']['compact'],(.14,.14,.14))
-        border=(ROOT/'src/curve_editor.tox.dir/CurveEditor/dlg_compact_bg_rounded.parm').read_text()
+        border=(ROOT/'src/curve_editor.tox.dir/CurveEditor/dlg_compact_bg_rounded.parm').read_text(encoding='utf-8')
         self.assertIn('borderwidth 0 1',border)
         self.assertIn('borderr 0 0.32',border)
 
@@ -79,11 +79,11 @@ class ThemeRegression(unittest.TestCase):
     def test_glass_tools_use_native_translucent_materials(self):
         base=ROOT/'src/curve_editor.tox.dir/CurveEditor'
         for name in ('view_group_bg','segment_group_bg'):
-            text=(base/(name+'_rounded.parm')).read_text()
+            text=(base/(name+'_rounded.parm')).read_text(encoding='utf-8')
             self.assertIn('fillalpha 0 0.42',text)
             self.assertIn('borderalpha 0 0.58',text)
         for name in ('view_fit_bg','view_in_bg','view_out_bg','segment_prev_bg','segment_next_bg'):
-            self.assertIn('fillalpha 0 0.72',(base/(name+'_rounded.parm')).read_text())
+            self.assertIn('fillalpha 0 0.72',(base/(name+'_rounded.parm')).read_text(encoding='utf-8'))
 
 
 

@@ -20,7 +20,7 @@ class DialogRegression(unittest.TestCase):
                   'preset_context_delete_label':93,'preset_context_export_bg':90,
                   'preset_context_export':92,'preset_context_export_label':93}
         for name,layer in expected.items():
-            text=(base/(name+'.parm')).read_text()
+            text=(base/(name+'.parm')).read_text(encoding='utf-8')
             self.assertIn(f'layer 0 {layer}',text,name)
         self.assertLess(expected['preset_context_bg'],expected['preset_context_delete_bg'])
         self.assertLess(expected['preset_context_delete_bg'],expected['preset_context_delete'])
@@ -36,12 +36,12 @@ class DialogRegression(unittest.TestCase):
         base=ROOT/'src/curve_editor.tox.dir/CurveEditor'
         for name,(kind,_) in dialogs.catalogue().items():
             if kind in ('hit','slider'):
-                text=(base/('event_'+name+'.parm')).read_text()
+                text=(base/('event_'+name+'.parm')).read_text(encoding='utf-8')
                 self.assertIn('offtoon 0 on',text,name)
                 self.assertIn('ontooff 0 off',text,name)
             if kind=='input':
                 self.assertIn(name+'_bg',dialogs.catalogue())
-                text=(base/(name+'.parm')).read_text()
+                text=(base/(name+'.parm')).read_text(encoding='utf-8')
                 self.assertIn('clickthrough 0 off',text)
                 self.assertIn('bgalpha 0 0',text)
                 self.assertTrue((base/(name+'_bg_rounded.parm')).exists())
@@ -91,13 +91,13 @@ class VisualTokenRegression(unittest.TestCase):
     def test_recessed_groups_share_grayscale_and_border(self):
         base=ROOT/'src/curve_editor.tox.dir/CurveEditor'
         for name in ('equation_bg','easecopy_bg'):
-            text=(base/(name+'_rounded.parm')).read_text()
+            text=(base/(name+'_rounded.parm')).read_text(encoding='utf-8')
             for channel in 'rgb':
                 self.assertIn(f'fillcolor{channel} 0 0.145',text,name)
                 self.assertIn(f'border{channel} 0 0.267',text,name)
-        graph=(base/'graph_rounded.parm').read_text()
+        graph=(base/'graph_rounded.parm').read_text(encoding='utf-8')
         for channel in 'rgb':self.assertIn(f'fillcolor{channel} 0 0.133',graph)
-        button=(base/'easecopy_copy.parm').read_text()
+        button=(base/'easecopy_copy.parm').read_text(encoding='utf-8')
         for channel in 'rgb':self.assertIn(f'color{channel} 0 0.235',button)
 
 
@@ -113,7 +113,7 @@ class VisualTokenRegression(unittest.TestCase):
     def test_section_legends_are_transparent_captions(self):
         base=ROOT/'src/curve_editor.tox.dir/CurveEditor'
         for index in range(1,5):
-            legend=(base/f'dlg_legend{index}.parm').read_text()
+            legend=(base/f'dlg_legend{index}.parm').read_text(encoding='utf-8')
             self.assertIn('bgalpha 0 0',legend)
             self.assertIn('fontcolorr 0 0.62',legend)
 

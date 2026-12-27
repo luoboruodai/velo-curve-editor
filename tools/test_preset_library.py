@@ -30,26 +30,26 @@ class PresetLibrary(unittest.TestCase):
         with patch.object(m,'update'),patch.object(m,'layout_ui'):
             self.assertTrue(m.delete_user_preset(self.c,0))
         self.assertEqual([e['name'] for e in m.user_presets(self.c)],['QA_B'])
-        persisted=json.loads(self.path.read_text())['presets']
+        persisted=json.loads(self.path.read_text(encoding='utf-8'))['presets']
         self.assertEqual([e['name'] for e in persisted],['QA_B'])
     def test_invalid_delete_does_not_write(self):
-        before=self.path.exists() and self.path.read_text()
+        before=self.path.exists() and self.path.read_text(encoding='utf-8')
         self.assertFalse(m.delete_user_preset(self.c,99))
         self.assertEqual([e['name'] for e in m.user_presets(self.c)],['QA_A','QA_B'])
     def test_reorder_to_end_persists(self):
         with patch.object(m,'update'),patch.object(m,'layout_ui'):
             self.assertTrue(m.move_user_preset(self.c,0,len(m.page_entries(self.c))))
         self.assertEqual([e['name'] for e in m.user_presets(self.c)],['QA_B','QA_A'])
-        self.assertEqual([e['name'] for e in json.loads(self.path.read_text())['presets']],['QA_B','QA_A'])
+        self.assertEqual([e['name'] for e in json.loads(self.path.read_text(encoding='utf-8'))['presets']],['QA_B','QA_A'])
 
 
     def test_builtin_drag_reorders_without_touching_user_library(self):
-        before=self.path.read_text() if self.path.exists() else None
+        before=self.path.read_text(encoding='utf-8') if self.path.exists() else None
         with patch.object(m,'update'),patch.object(m,'layout_ui'):
             self.assertTrue(self.c.ops['preset_layout'].module.move(self.c,'linear',2))
         entries=m.preset_entries(self.c)
         self.assertEqual([entry[0] for entry in entries[:3]],['fast','linear','slow'])
-        after=self.path.read_text() if self.path.exists() else None
+        after=self.path.read_text(encoding='utf-8') if self.path.exists() else None
         self.assertEqual(before,after)
 
     def test_builtin_context_and_recoverable_delete(self):

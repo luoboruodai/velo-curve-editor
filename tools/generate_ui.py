@@ -208,10 +208,10 @@ def onValueChange(panelValue, prev):
 
 def make_settings_ui():
     make_container('settings_backdrop', 0.0, 100)
-    data = (COMP / 'settings_backdrop.parm').read_text()
+    data = (COMP / 'settings_backdrop.parm').read_text(encoding='utf-8')
     put('settings_backdrop.parm', set_parm(data, 'bgalpha', 0.6))
     make_preset_hit('settings_backdrop_hit')
-    put('settings_backdrop_hit.parm', set_parm((COMP / 'settings_backdrop_hit.parm').read_text(), 'layer', 101))
+    put('settings_backdrop_hit.parm', set_parm((COMP / 'settings_backdrop_hit.parm').read_text(encoding='utf-8'), 'layer', 101))
     encode_text('event_settings_backdrop_hit.text', "def onOffToOn(panelValue):\n    parent().op('curve_logic').module.settings_backdrop_event(parent())\n", 'event_preset_linear.text')
     make_container('settings_panel', 0.235, 102)
     attach_rounded('settings_panel', 8, (0.235, 0.235, 0.235), border=(0.333, 0.333, 0.333))
@@ -220,7 +220,7 @@ def make_settings_ui():
         attach_rounded('settings_' + key + '_bg', 4, (0.235, 0.235, 0.235), border=(0.333, 0.333, 0.333))
         name = 'settings_' + key + '_label'
         make_text(name, key.capitalize(), fontsize=10, color=0.67, layer=107)
-        text = (COMP / (name + '.parm')).read_text()
+        text = (COMP / (name + '.parm')).read_text(encoding='utf-8')
         for par_name, value in {'bgalpha': 1, 'bgcolorr': .235, 'bgcolorg': .235, 'bgcolorb': .235}.items():
             text = set_parm(text, par_name, value)
         put(name + '.parm', text)
@@ -230,7 +230,7 @@ def make_settings_ui():
         make_container(name + '_bg', 0.322, 105)
         attach_rounded(name + '_bg', 10 if name.endswith(('compact', 'motion', 'speed')) else 4, source=name + '_bg', source_prefix='bgcolor', border=(.32,.32,.32) if name.endswith(('compact', 'motion', 'speed')) else None)
         make_preset_hit(name)
-        put(name + '.parm', set_parm((COMP / (name + '.parm')).read_text(), 'layer', 108))
+        put(name + '.parm', set_parm((COMP / (name + '.parm')).read_text(encoding='utf-8'), 'layer', 108))
         encode_text('event_' + name + '.text', "def onOffToOn(panelValue):\n    if panelValue.name=='lselect':parent().op('plugin_dialogs').module.action(parent(),'" + name + "')\n", 'event_preset_linear.text')
     for name in ('settings_compact', 'settings_motion', 'settings_speed'):
         make_container(name + '_knob', 0.96, 107)
@@ -250,9 +250,9 @@ def make_settings_ui():
     make_container('settings_preset_size_knob', 0.86, 107)
     attach_rounded('settings_preset_size_knob', 7.5, (0.86, 0.86, 0.86))
     make_preset_hit('settings_preset_size_hit')
-    hit = (COMP / 'settings_preset_size_hit.parm').read_text()
+    hit = (COMP / 'settings_preset_size_hit.parm').read_text(encoding='utf-8')
     put('settings_preset_size_hit.parm', set_parm(hit, 'layer', 108))
-    event = (COMP / 'event_settings_preset_size_hit.parm').read_text()
+    event = (COMP / 'event_settings_preset_size_hit.parm').read_text(encoding='utf-8')
     for key, value in {'panelvalue': '"lselect u v"', 'offtoon': 'on', 'ontooff': 'off', 'valuechange': 'on'}.items():
         event = set_parm(event, key, value)
     put('event_settings_preset_size_hit.parm', event)
@@ -368,10 +368,10 @@ make_preset_surface()
 make_shape('preset_hover_shape')
 make_mat('preset_hover_mat', (0.29, 0.565, 0.886), alpha=0.0)
 make_geo('preset_hover_geo', 'preset_hover_shape', 'preset_hover_mat', priority=5)
-preset_parm = (COMP / 'preset_render.parm').read_text()
+preset_parm = (COMP / 'preset_render.parm').read_text(encoding='utf-8')
 put('preset_render.parm', set_parm(preset_parm, 'geometry', '"preset_cards_geo preset_frames_geo preset_selected_geo preset_hover_geo preset_curves_geo"'))
 make_container('ui_icons', 0.0, 80)
-icons = (COMP / 'ui_icons.parm').read_text()
+icons = (COMP / 'ui_icons.parm').read_text(encoding='utf-8')
 for key, value in {'top': 'ui_icons_render', 'bgalpha': 0, 'topfill': 'off'}.items():
     icons = set_parm(icons, key, value)
 put('ui_icons.parm', icons)
@@ -379,7 +379,7 @@ make_shape('ui_icons_shape')
 encode_text('ui_icons_shape_callbacks.text', "def onCook(scriptOp):\n    parent().op('ui_style').module.shape_icons(scriptOp)\n")
 make_mat('ui_icons_mat', (0.86, 0.86, 0.86))
 make_geo('ui_icons_geo', 'ui_icons_shape', 'ui_icons_mat')
-put('ui_icons_render.n', (COMP / 'plot_render.n').read_text())
+put('ui_icons_render.n', (COMP / 'plot_render.n').read_text(encoding='utf-8'))
 put('ui_icons_render.parm', '?\ncamera 0 ui_icons_camera\ngeometry 0 ui_icons_geo\nresolutionw 0 760\nresolutionh 0 760\nbgalpha 0 0\n?\n')
 for suffix in ('n', 'gnode', 'parm'):
     put('ui_icons_camera.' + suffix, (COMP / ('preset_camera.' + suffix)).read_bytes())
@@ -387,7 +387,7 @@ for relative in ('file1.n', 'file1.parm'):
     put('ui_icons_camera/' + relative, (COMP / ('preset_camera/' + relative)).read_bytes())
 put('ui_style.n', 'DAT:text\ntile 0 -120 130 90\nflags =  viewer 1 parlanguage 0\ncolor 0.67 0.67 0.67 \nend\n')
 put('ui_style.parm', '?\nlanguage 0 python\n?\n')
-encode_text('ui_style.text', (ROOT / 'src/python/ui_style.py').read_text(), 'curve_logic.text')
+encode_text('ui_style.text', (ROOT / 'src/python/ui_style.py').read_text(encoding='utf-8'), 'curve_logic.text')
 make_graph_addition('grid_main_shape', 'grid_main', (0.282, 0.282, 0.282))
 make_graph_addition('anchor_shape', 'anchor', (0.863, 0.863, 0.863))
 make_graph_addition('selected_keyframe_shape', 'selected_keyframe', (0.29, 0.565, 0.886))
@@ -400,7 +400,7 @@ attach_rounded('graph', 4, (0.133, 0.133, 0.133), input_name='plot_render')
 plot_render = (COMP / 'plot_render.parm').read_text(encoding='utf-8')
 plot_render = set_parm(plot_render, 'geometry', '"grid_main_geo grid_geo speed_geo curve_geo handle_geo anchor_geo selected_keyframe_geo playhead_geo"')
 put('plot_render.parm', set_parm(plot_render, 'bgalpha', 0))
-copy_parm = (COMP / 'action_copy.parm').read_text()
+copy_parm = (COMP / 'action_copy.parm').read_text(encoding='utf-8')
 put('action_copy.parm', set_parm(copy_parm, 'layer', 2))
 make_container('equation_bg', 0.145, 0)
 attach_rounded('equation_bg', 4, (0.145, 0.145, 0.145), border=(0.267, 0.267, 0.267))
@@ -428,7 +428,7 @@ for path in COMP.glob('*/text.parm'):
         updated = set_parm(updated, key, 'off')
     put(path.relative_to(COMP).as_posix(), updated)
 
-root_parm=(BASE/'CurveEditor.parm').read_text()
+root_parm=(BASE/'CurveEditor.parm').read_text(encoding='utf-8')
 for key,value in {'X1':1/3,'Y1':1/3,'X2':2/3,'Y2':2/3}.items():root_parm=set_parm(root_parm,key,value)
 with (BASE/'CurveEditor.parm').open('w',encoding='utf-8',newline='\n') as _fh:
     _fh.write(root_parm)
@@ -442,7 +442,7 @@ for module in ('curve_model','graph_engine','plugin_dialogs','preset_layout','ea
 for name,label in (('view_fit','适配'),('view_in','＋'),('view_out','−'),('preset_prev_page','‹'),('preset_next_page','›'),('preset_apply','载入'),('segment_prev','‹'),('segment_next','›'),('preset_context_delete','删除所选'),('preset_context_export','导出所选')):
     make_preset_hit(name)
     MANAGED[:]=[rel for rel in MANAGED if not rel.startswith('CurveEditor/'+name+'/')]
-    data=(COMP/(name+'.parm')).read_text()
+    data=(COMP/(name+'.parm')).read_text(encoding='utf-8')
     for key,value in {'layer':65,'colorr':.235,'colorg':.235,'colorb':.235}.items():data=set_parm(data,key,value)
     put(name+'.parm',data)
     make_container(name+'_bg',.29,61)
@@ -455,11 +455,11 @@ attach_rounded('view_group_bg', 4, (0.12, 0.12, 0.12), border=(0.38, 0.38, 0.38)
 make_container('segment_group_bg', 0.12, 60)
 attach_rounded('segment_group_bg', 4, (0.12, 0.12, 0.12), border=(0.38, 0.38, 0.38))
 for _name in ('view_group_bg', 'segment_group_bg'):
-    _data=(COMP/(_name+'_rounded.parm')).read_text()
+    _data=(COMP/(_name+'_rounded.parm')).read_text(encoding='utf-8')
     _data=set_parm(_data,'fillalpha',0.42);_data=set_parm(_data,'borderalpha',0.58)
     put(_name+'_rounded.parm',_data)
 for _name in ('view_fit_bg','view_in_bg','view_out_bg','segment_prev_bg','segment_next_bg'):
-    _data=(COMP/(_name+'_rounded.parm')).read_text()
+    _data=(COMP/(_name+'_rounded.parm')).read_text(encoding='utf-8')
     put(_name+'_rounded.parm',set_parm(_data,'fillalpha',0.72))
 make_text('segment_info','1 / 1',fontsize=10,align='center',layer=66)
 make_container('preset_context_bg',0.165,90)
@@ -467,7 +467,7 @@ attach_rounded('preset_context_bg',4,(0.165,0.165,0.165),border=(0.29,0.29,0.29)
 for name, label in (('space_value', '值'), ('space_speed', '速度')):
     make_preset_hit(name)
     MANAGED[:] = [rel for rel in MANAGED if not rel.startswith('CurveEditor/' + name + '/')]
-    data = (COMP / (name + '.parm')).read_text()
+    data = (COMP / (name + '.parm')).read_text(encoding='utf-8')
     for key, value in {'layer': 65, 'colorr': .235, 'colorg': .235, 'colorb': .235}.items():
         data = set_parm(data, key, value)
     put(name + '.parm', data)
@@ -478,14 +478,14 @@ make_container('preset_delete_zone', 0.29, 45)
 attach_rounded('preset_delete_zone', 4, (0.20, 0.32, 0.44), border=(0.29, 0.565, 0.886))
 make_text('preset_delete_label', '松开以移动预设', fontsize=10, align='center', color=0.9, layer=46)
 for _name in ('preset_delete_zone', 'preset_delete_label'):
-    _data = (COMP / (_name + '.parm')).read_text()
+    _data = (COMP / (_name + '.parm')).read_text(encoding='utf-8')
     put(_name + '.parm', set_parm(_data, 'display', 'off'))
 make_text('preset_page_info','1 / 1',fontsize=9,align='center',layer=66)
 for index in range(16):
     suffix='%02d'%(index+1)
     make_text('preset_thumbtext_'+suffix,'',fontsize=13,align='center',layer=44)
     make_container('preset_thumbimage_'+suffix,0.133,44)
-    data=(COMP/('preset_thumbimage_'+suffix+'.parm')).read_text()
+    data=(COMP/('preset_thumbimage_'+suffix+'.parm')).read_text(encoding='utf-8')
     data=set_parm(data,'bgalpha',0)
     put('preset_thumbimage_'+suffix+'.parm',data)
 # A real Line MAT gives identical antialiased stroke widths, not inconsistent one-pixel GL lines.
@@ -499,18 +499,18 @@ api=runpy.run_path(str(ROOT/'src/python/plugin_dialogs.py'))
 for name,(kind,_) in api['catalogue']().items():
     if kind in ('hit','slider'):
         make_preset_hit(name)
-        data=(COMP/(name+'.parm')).read_text()
+        data=(COMP/(name+'.parm')).read_text(encoding='utf-8')
         put(name+'.parm',set_parm(data,'layer',110))
         if kind=='hit':
             encode_text('event_'+name+'.text',"def onOffToOn(panelValue):\n    if panelValue.name=='lselect':parent().op('plugin_dialogs').module.action(parent(),'"+name+"')\n",'event_preset_linear.text')
         if kind=='slider':
-            data=(COMP/('event_'+name+'.parm')).read_text()
+            data=(COMP/('event_'+name+'.parm')).read_text(encoding='utf-8')
             for key,value in {'panelvalue':'"lselect u v"','offtoon':'on','ontooff':'off','valuechange':'on'}.items():data=set_parm(data,key,value)
             put('event_'+name+'.parm',data)
             encode_text('event_'+name+'.text',"def onOffToOn(panelValue):\n    if panelValue.name=='lselect':parent().op('plugin_dialogs').module.slider(parent(),'"+name+"')\n\ndef onValueChange(panelValue,prev):\n    if panelValue.name in ('u','v') and parent().op('"+name+"').panel.lselect:parent().op('plugin_dialogs').module.slider(parent(),'"+name+"')\n",'event_preset_linear.text')
     elif kind in ('text','input'):
         make_text(name,'',fontsize=11,align='center' if name.endswith('_label') else 'left',layer=109)
-        data=(COMP/(name+'.parm')).read_text()
+        data=(COMP/(name+'.parm')).read_text(encoding='utf-8')
         if name in ('dlg_title',):data=set_parm(data,'fontsize',14)
         if name.startswith('dlg_legend'):
             for key,value in {'fontsize':10,'bgalpha':0,'fontcolorr':.62,'fontcolorg':.62,'fontcolorb':.62}.items():data=set_parm(data,key,value)
@@ -523,15 +523,15 @@ for name,(kind,_) in api['catalogue']().items():
         layer=103 if name=='dlg_panel' else (104 if name.startswith('dlg_section') or name.endswith('_line') else 108 if name.endswith('_knob') else 107 if name=='dlg_preview_image' else 106)
         make_container(name,0.235,layer)
         if name=='dlg_backdrop':
-            data=(COMP/(name+'.parm')).read_text()
+            data=(COMP/(name+'.parm')).read_text(encoding='utf-8')
             for key,value in {'layer':100,'bgcolorr':0,'bgcolorg':0,'bgcolorb':0,'bgalpha':.6}.items():data=set_parm(data,key,value)
             put(name+'.parm',data)
         elif name in ('dlg_header_line','dlg_footer_line'):
-            data=(COMP/(name+'.parm')).read_text()
+            data=(COMP/(name+'.parm')).read_text(encoding='utf-8')
             for ch in 'rgb':data=set_parm(data,'bgcolor'+ch,.28)
             put(name+'.parm',data)
         elif name=='dlg_preview_image':
-            data=(COMP/(name+'.parm')).read_text();data=set_parm(data,'bgalpha',0);data=set_parm(data,'topfill','off');put(name+'.parm',data)
+            data=(COMP/(name+'.parm')).read_text(encoding='utf-8');data=set_parm(data,'bgalpha',0);data=set_parm(data,'topfill','off');put(name+'.parm',data)
         else:
             radius=8 if name=='dlg_panel' else 4
             if name.endswith('_knob'):radius=7.5
@@ -539,7 +539,7 @@ for name,(kind,_) in api['catalogue']().items():
             if name.endswith('_bg') and any(k in name for k in ('compact','motion','auto_load','show_speed')):radius=10
             if name.endswith('_knob'):
                 for ch in 'rgb':
-                    data=(COMP/(name+'.parm')).read_text();put(name+'.parm',set_parm(data,'bgcolor'+ch,.90))
+                    data=(COMP/(name+'.parm')).read_text(encoding='utf-8');put(name+'.parm',set_parm(data,'bgcolor'+ch,.90))
             if name in {'dlg_'+field+'_bg' for field in api['INPUTS']}:
                 attach_rounded(name,4,(.133,.133,.133),border=(.267,.267,.267))
             elif name=='dlg_panel':
@@ -549,9 +549,9 @@ for name,(kind,_) in api['catalogue']().items():
             elif name.endswith('_bg') and any(k in name for k in ('compact','motion','auto_load','show_speed')):
                 attach_rounded(name,radius,source=name,source_prefix='bgcolor',border=(.32,.32,.32))
             else:attach_rounded(name,radius,source=name,source_prefix='bgcolor')
-    data=(COMP/(name+'.parm')).read_text();data=set_parm(data,'display','off');put(name+'.parm',data)
+    data=(COMP/(name+'.parm')).read_text(encoding='utf-8');data=set_parm(data,'display','off');put(name+'.parm',data)
 # The backdrop's one native hit layer shields ALL underlying input until the close animation finishes.
-put('dlg_backdrop_hit.parm',set_parm((COMP/'dlg_backdrop_hit.parm').read_text(),'layer',101))
+put('dlg_backdrop_hit.parm',set_parm((COMP/'dlg_backdrop_hit.parm').read_text(encoding='utf-8'),'layer',101))
 encode_text('event_dlg_backdrop_hit.text',"def onOffToOn(panelValue):\n    parent().op('plugin_dialogs').module.backdrop(parent())\n",'event_preset_linear.text')
 put('dlg_input_callbacks.n','DAT:text\ntile 0 -120 130 90\nflags =  viewer 1 parlanguage 0\ncolor 0.67 0.67 0.67 \nend\n')
 put('dlg_input_callbacks.parm','?\nlanguage 0 python\n?\n')
@@ -576,5 +576,5 @@ with manifest.open('w', encoding='utf-8', newline='\n') as _fh:
 print(f'generated {len(entries)} UI files')
 
 for _name, _layer in (('preset_context_bg',89),('preset_context_delete_bg',90),('preset_context_delete',92),('preset_context_delete_label',93),('preset_context_export_bg',90),('preset_context_export',92),('preset_context_export_label',93)):
-    _data=(COMP/(_name+'.parm')).read_text()
+    _data=(COMP/(_name+'.parm')).read_text(encoding='utf-8')
     put(_name+'.parm',set_parm(_data,'layer',_layer))
