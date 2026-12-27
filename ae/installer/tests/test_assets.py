@@ -248,7 +248,10 @@ class AssetTests(unittest.TestCase):
             self.assertEqual(raw, f'{digest}  {artifact.name}\n'.encode('utf-8'))
             self.assertRegex(raw.decode('utf-8'), r'\A[0-9a-f]{64}  [^\r\n]+\n\Z')
             shasum = shutil.which('shasum')
-            if shasum:
+            # Strawberry Perl's shasum.BAT shim fails on Windows runners with
+            # "Can't find ... shasum.BAT on PATH, '.' not in PATH". The byte-level
+            # assertions above already cover LF-only output and digest format.
+            if shasum and not shasum.lower().endswith(('.bat', '.cmd')):
                 result = subprocess.run([shasum, '-a', '256', '-c', str(sums)], cwd=directory, capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(f'{artifact.name}: OK', result.stdout)
