@@ -74,7 +74,7 @@ python3 ae/installer/build_installer.py --platform windows # 仅在 Windows
 
 ## 验证范围
 
-当前版本 **v1.4.0**：新增 Linear／Attack／Return／Yoyo 四种缓动模式与一等 Overshoot 曲线；In-Out 物理曲线写入真正的 In-Out 稀疏关键帧，重复应用幂等，多段与多属性速度计算准确；Position／Scale／Anchor Point／Color 写入原生多维 Bezier（单段不再烘焙为 25 个密集关键帧，保留向上过冲）；加入单步撤销的实时预览、加载状态、全部主题预设的 WCAG AA 对比度、不截断的窄面板布局以及键盘／屏幕阅读器语义。v1.4.0 通过 **3,585** 项 AE 离线回归与打包检查、**37/37** 项安装器测试、**77/77** 项 TouchDesigner 离线回归、本机 macOS CEP 替换 **10/10** 逐字节校验与 After Effects 2026（`26.5.4x3`）**38/38** 项真机交互检查；完整验收边界见 [`docs/RELEASE_v1.4.0.md`](../docs/RELEASE_v1.4.0.md) 与 [`docs/VERIFICATION.md`](../docs/VERIFICATION.md)。
+当前版本 **v1.4.0**：新增 Linear／Attack／Return／Yoyo 四种缓动模式与一等 Overshoot 曲线；In-Out 物理曲线写入真正的 In-Out 稀疏关键帧，重复应用幂等，多段与多属性速度计算准确；Position／Scale／Anchor Point／Color 写入原生多维 Bezier（单段不再烘焙为 25 个密集关键帧，保留向上过冲）；加入单步撤销的实时预览、加载状态、全部主题预设的 WCAG AA 对比度、不截断的窄面板布局以及键盘／屏幕阅读器语义。v1.4.0 通过 **3,586** 项 AE 离线回归与打包检查、**37/37** 项安装器测试、**77/77** 项 TouchDesigner 离线回归、本机 macOS CEP 替换 **10/10** 逐字节校验与 After Effects 2026（`26.5.4x3`）**38/38** 项真机交互检查；完整验收边界见 [`docs/RELEASE_v1.4.0.md`](../docs/RELEASE_v1.4.0.md) 与 [`docs/VERIFICATION.md`](../docs/VERIFICATION.md)。
 
 历史 v1.3.0：新增物理曲线稀疏关键帧、时间拉伸／倒放图层写入、属性范围钳制、空间切线与 Orientation 写入保护、Clear Baked 与面板快捷键。AE 离线回归与打包检查 **3020/3020**（14 个 JS 套件 2561 项 + 4 个 Python 套件 459 项）、安装器测试 **36/36**（核心 25 + 资源与布局 11）、TouchDesigner 离线回归 **77/77**（8 个套件）通过；本机 macOS CEP 替换校验 10/10 面板文件逐字节一致。详见 [`docs/RELEASE_v1.3.0.md`](../docs/RELEASE_v1.3.0.md)。
 

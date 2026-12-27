@@ -5,7 +5,7 @@
 - AE manifest and host engine are **1.4.0**. TouchDesigner remains a separate product at **1.1.0**.
 - Four easing modes (Linear / Attack / Return / Yoyo) and first-class Overshoot curves; true In-Out sparse physics keyframes (no longer degrading to Out), idempotent re-apply and correct multi-span / multi-property speeds; native multi-dimensional Bezier writes on Position, Scale, Anchor Point and Color without a 25-key dense bake for a single segment, preserving upward overshoot.
 - Live preview with single-step undo, loading states during host calls, WCAG AA contrast across all theme presets, narrow-panel layout without truncation, and keyboard / screen-reader semantics.
-- **AE offline regression & package checks: 3,585** (15 JS suites = 3,106 + 4 Python suites = 479, incl. TouchDesigner numeric parity 32/32).
+- **AE offline regression & package checks: 3,586** (15 JS suites = 3,107 + 4 Python suites = 479, incl. TouchDesigner numeric parity 32/32).
 - **Installer transaction / resource / layout tests: 37/37** (`test_core` 25 + `test_assets` 12).
 - **TouchDesigner offline regressions: 77/77** (8 suites).
 - **Local macOS CEP replacement check: 10/10** panel files byte-identical (`1.3.0` → `1.4.0`).

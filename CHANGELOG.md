@@ -39,7 +39,7 @@
 
 ### Verification
 
-- AE offline & package checks: **3,585** (15 JS suites = 3,106 + 4 Python suites = 479)
+- AE offline & package checks: **3,586** (15 JS suites = 3,107 + 4 Python suites = 479)
 - Installer transaction / resource / layout tests: **37/37**
 - TouchDesigner offline regressions: **77/77** (8 suites)
 - Local macOS CEP replacement check: **10/10** panel files byte-identical

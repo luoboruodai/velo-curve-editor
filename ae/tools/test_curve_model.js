@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 'use strict';
 const assert = require('assert');
-const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -512,25 +511,59 @@ test('EASE_MODES export and ease_mode / overshoot normalization, clamping and ro
   });
 });
 
-test('standard mode sample() stays bit-identical to pre-change output', () => {
-  // SHA-256 of JSON.stringify(model.sample(state, 257)) captured before ease_mode/overshoot existed.
-  const digests = {
-    'bezier smooth': [model.presetState('smooth'), 'f6223db5884f4efed6f66abcbe2c5a4f9da1eea3ffef3c2250f730e8c4df265e'],
-    'bezier overshoot': [{ mode: 'bezier', x1: 0.2, y1: 1.4, x2: 0.7, y2: -0.3 }, '673edc4b1c5e4fdbafbaea454a64f9fbb293b4afad5e6dd211c6d98e6acbfbba'],
-    'bezier multi': [model.splitAt(model.presetState('smooth'), 0.37), '4fedce0947358e4e62c3dcce0e017d407b8edb5f36bf1dc535d42e202b1ab1cf'],
-    'elastic out': [{ mode: 'elastic', direction: 'out', frequency: 3.25, decay: 7.5, elastic_gain: 0.72 }, '2ef649251b0707d3b2522bb29119a3ae2a9c44daa1c24adf84ac2a044c13a2d7'],
-    'elastic in': [{ mode: 'elastic', direction: 'in', frequency: 2, decay: 5, elastic_gain: 0.5 }, 'ea85f21adc2ccf04030ab9fea61d0150d74346253ed7797caf3e18e1bbff77f2'],
-    'elastic inout': [{ mode: 'elastic', direction: 'inout', frequency: 1.5, decay: 10, elastic_gain: 1 }, '6c8b0c735b8ac4f3fb4717cdc7c22e9eed885bce5d6c440e157bea3bc535524b'],
-    'bounce out': [{ mode: 'bounce', direction: 'out', restitution: 0.68, bounce_period: 0.37 }, '6640304074abc81bae206b572e351b446771f71679ca84df213da5266e2d9fc8'],
-    'bounce in': [{ mode: 'bounce', direction: 'in', restitution: 0.5, bounce_period: 0.5 }, '2943f3e47f1d1df3813537c7a595b711c0dca88748e0b06db30e19255392d468'],
-    'bounce inout taper': [{ mode: 'bounce', direction: 'inout', restitution: 0.85, bounce_period: 1.5 }, 'f60386ba3f66fabbf74aaa80bb1bdf8741855a385e4eb666b2462a68fcfe29e1']
+test('standard mode sample() stays identical to pre-change output', () => {
+  // Golden sample(state, 257) captured from curve-model.js before ease_mode/overshoot existed
+  // (commit 7b6fbb9). Compared with a 1e-12 tolerance instead of a raw SHA-256 because V8's
+  // Math.exp/cos/sin differ by ~1 ULP between arm64 and x64, which flips the last printed digit.
+  const golden = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'standard_mode_golden.json'), 'utf8'));
+  const inputs = {
+    'bezier smooth': model.presetState('smooth'),
+    'bezier overshoot': { mode: 'bezier', x1: 0.2, y1: 1.4, x2: 0.7, y2: -0.3 },
+    'bezier multi': model.splitAt(model.presetState('smooth'), 0.37),
+    'elastic out': { mode: 'elastic', direction: 'out', frequency: 3.25, decay: 7.5, elastic_gain: 0.72 },
+    'elastic in': { mode: 'elastic', direction: 'in', frequency: 2, decay: 5, elastic_gain: 0.5 },
+    'elastic inout': { mode: 'elastic', direction: 'inout', frequency: 1.5, decay: 10, elastic_gain: 1 },
+    'bounce out': { mode: 'bounce', direction: 'out', restitution: 0.68, bounce_period: 0.37 },
+    'bounce in': { mode: 'bounce', direction: 'in', restitution: 0.5, bounce_period: 0.5 }
   };
-  const hash = (value) => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
-  Object.keys(digests).forEach((label) => {
-    const [input, expected] = digests[label];
-    assert.strictEqual(hash(model.sample(input, 257)), expected, `${label} (fields absent)`);
+  const TOLERANCE = 1e-12;
+  const assertMatches = (actual, expected, label) => {
+    ['values', 'speeds'].forEach((series) => {
+      assert.strictEqual(actual[series].length, expected[series].length, `${label} ${series} length`);
+      for (let i = 0; i < actual[series].length; i += 1) {
+        const delta = Math.abs(actual[series][i] - expected[series][i]);
+        assert.ok(delta <= TOLERANCE, `${label} ${series}[${i}] delta ${delta} > ${TOLERANCE}`);
+      }
+    });
+  };
+  Object.keys(inputs).forEach((label) => {
+    const input = inputs[label];
+    const expected = golden.cases[label];
+    assert.ok(expected, `missing golden case: ${label}`);
+    assertMatches(model.sample(input, golden.count), expected, `${label} (fields absent)`);
     const explicit = Object.assign({}, model.serializable(model.normalize(input)), { ease_mode: 'standard', overshoot: 1 });
-    assert.strictEqual(hash(model.sample(explicit, 257)), expected, `${label} (explicit standard / overshoot 1)`);
+    assertMatches(model.sample(explicit, golden.count), expected, `${label} (explicit standard / overshoot 1)`);
+  });
+});
+
+test('bounce with settle > 1 tapers smoothly to the end instead of hard-cutting', () => {
+  // v1.4.0 intentionally replaced bounceCutoff with a smoothstep amplitude taper, so this case
+  // is expected to differ from 7b6fbb9. Assert the intended invariants instead.
+  const input = { mode: 'bounce', direction: 'inout', restitution: 0.85, bounce_period: 1.5 };
+  const count = 257;
+  const explicit = Object.assign({}, model.serializable(model.normalize(input)), { ease_mode: 'standard', overshoot: 1 });
+  [input, explicit].forEach((state, index) => {
+    const tag = index === 0 ? 'fields absent' : 'explicit standard / overshoot 1';
+    const { values, speeds } = model.sample(state, count);
+    assert.strictEqual(values.length, count, `${tag} length`);
+    values.forEach((v, i) => assert.ok(Number.isFinite(v), `${tag} values[${i}] finite`));
+    speeds.forEach((v, i) => assert.ok(Number.isFinite(v), `${tag} speeds[${i}] finite`));
+    assert.ok(Math.abs(values[0]) < 1e-12, `${tag} starts at 0`);
+    assert.ok(Math.abs(values[count - 1] - 1) < 1e-12, `${tag} ends at 1`);
+    // Continuity: a hard cutoff produces a visible step between adjacent samples.
+    let maxStep = 0;
+    for (let i = 1; i < count; i += 1) maxStep = Math.max(maxStep, Math.abs(values[i] - values[i - 1]));
+    assert.ok(maxStep < 0.05, `${tag} max adjacent step ${maxStep} must stay smooth (< 0.05)`);
   });
 });
 

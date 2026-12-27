@@ -46,7 +46,7 @@ Velo 1.4.0 为 After Effects 带来四种缓动模式与一等 Overshoot 曲线�
 
 | 层级 | 结果 |
 |---|---|
-| AE 离线回归与打包检查 | **3,585** 项（15 个 JS 套件 3,106 + 4 个 Python 套件 479，含 TouchDesigner 数值对齐 32/32 与多版本打包校验） |
+| AE 离线回归与打包检查 | **3,586** 项（15 个 JS 套件 3,107 + 4 个 Python 套件 479，含 TouchDesigner 数值对齐 32/32 与多版本打包校验） |
 | 安装器事务／资源／布局测试 | **37/37**（`test_core` 25 + `test_assets` 12） |
 | TouchDesigner 离线回归 | **77/77**（8 个套件） |
 | 本机 macOS CEP 替换校验 | **10/10** 面板文件逐字节一致（`1.3.0` → `1.4.0`，旧版已备份） |
@@ -115,7 +115,7 @@ Velo 1.4.0 brings four easing modes and first-class Overshoot curves, true In-Ou
 
 | Layer | Result |
 |---|---|
-| AE offline regression & package checks | **3,585** (15 JS suites = 3,106 + 4 Python suites = 479, incl. TouchDesigner numeric parity 32/32 and multi-version packaging checks) |
+| AE offline regression & package checks | **3,586** (15 JS suites = 3,107 + 4 Python suites = 479, incl. TouchDesigner numeric parity 32/32 and multi-version packaging checks) |
 | Installer transaction / resource / layout tests | **37/37** (`test_core` 25 + `test_assets` 12) |
 | TouchDesigner offline regressions | **77/77** (8 suites) |
 | Local macOS CEP replacement check | **10/10** panel files byte-identical (`1.3.0` → `1.4.0`, previous build backed up) |
