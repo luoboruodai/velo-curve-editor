@@ -10,6 +10,7 @@ const html = fs.readFileSync(path.join(__dirname, '../VeloAE/index.html'), 'utf8
 const css = fs.readFileSync(path.join(__dirname, '../VeloAE/css/style.css'), 'utf8');
 const manifest = fs.readFileSync(path.join(__dirname, '../VeloAE/CSXS/manifest.xml'), 'utf8');
 const translations = fs.readFileSync(path.join(__dirname, '../VeloAE/js/i18n.js'), 'utf8');
+const version = fs.readFileSync(path.join(__dirname, '../../VERSION'), 'utf8').trim();
 let checks = 0;
 function check(condition, message) {
   assert.ok(condition, message);
@@ -25,6 +26,15 @@ function declaration(name) {
 }
 function difference(a, b) {
   return Math.max(...a.map((value, index) => Math.abs(value - b[index])));
+}
+function readCloseTimeoutMs(fnName) {
+  const call = source.match(new RegExp(`setTimeout\\(\\s*${fnName}\\s*,\\s*([A-Za-z_$][\\w$]*|\\d+(?:\\.\\d+)?)\\s*\\)`));
+  assert(call, `main.js schedules ${fnName} with setTimeout`);
+  const token = call[1];
+  if (/^\d+(?:\.\d+)?$/.test(token)) return { token, ms: Number(token) };
+  const decl = source.match(new RegExp(`\\b(?:const|let|var)\\s+${token}\\s*=\\s*(\\d+(?:\\.\\d+)?)\\s*;`));
+  assert(decl, `main.js defines the ${fnName} timeout constant ${token} as a numeric literal`);
+  return { token, ms: Number(decl[1]) };
 }
 function insertionHarness(initial) {
   let dialogs = 0;
@@ -63,7 +73,17 @@ const actionsStart = html.indexOf('<div class="actions">');
 check(actionsStart > 0 && !html.slice(actionsStart).includes('id="status"'), 'the old bottom status is removed instead of duplicated');
 check(!source.includes('setWindowTitle') && !source.includes('renderWindowTitle'), 'status changes never rewrite the macOS window title');
 check(manifest.includes('<Menu>Velo</Menu>') && !manifest.includes('🟢'), 'the native AE tab is plain Velo without the green icon');
-check((manifest.match(/1\.3\.0/g) || []).length === 2 && !manifest.includes('1.2.1'), 'both manifest versions are 1.3.0');
+const escapedVersion = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const [major, minor, patch] = version.split('.').map(Number);
+const staleVersion = patch > 0 ? `${major}.${minor}.${patch - 1}` : `${major}.${minor - 1}.0`;
+const manifestVersions = [...manifest.matchAll(/\b(?:ExtensionBundleVersion|Version)="(\d+\.\d+\.\d+)"/g)].map((match) => match[1]);
+check(
+  (manifest.match(new RegExp(escapedVersion, 'g')) || []).length === 2
+    && manifestVersions.length === 2
+    && manifestVersions.every((found) => found === version)
+    && !manifest.includes(staleVersion),
+  `both manifest versions are ${version}`
+);
 check(html.includes('id="healthDot"') && html.includes('id="statusText"'), 'breathing health and readable status remain available');
 check(declaration('renderStatus').includes('ui.status.title = text') && declaration('renderStatus').includes('ui.status.dataset.state = health'), 'the badge preserves full tooltip text and its state mapping');
 check(declaration('renderStatus').includes('status.compactWarning') && declaration('renderStatus').includes('status.compactError'), 'the header uses short state labels instead of expanding for full messages');
@@ -76,7 +96,8 @@ check(declaration('finishToastClose').includes('ui.toast.hidden = true') && decl
 check(source.includes('setTimeout(finishToastClose, 160)') && source.includes('if (toastClosing && multiPointReducedMotion()) finishToastClose();'), 'toast exit has a bounded interval and immediately settles under reduced motion');
 
 check(source.includes('let multiPointClosing = false;') && source.includes('let multiPointFocusReturn = null;'), 'dialog tracks its closing phase and focus-return target');
-check(source.includes('setTimeout(finishMultiPointClose, 160)'), 'dialog hides only after its exit animation interval');
+const multiPointExit = readCloseTimeoutMs('finishMultiPointClose');
+check(multiPointExit.ms === 160, `dialog hides only after its exit animation interval (main.js ${multiPointExit.token} = ${multiPointExit.ms}ms)`);
 check(declaration('finishMultiPointClose').includes('ui.multiModal.hidden = true;') && declaration('finishMultiPointClose').includes('target.focus'), 'dialog completion hides the backdrop and restores focus');
 check(source.includes('function multiPointReducedMotion()') && source.includes('systemMotionPreference.matches'), 'project and system reduced-motion preferences share the dialog lifecycle');
 check(source.includes("ui.multiModal.classList.toggle('reduce-motion', settings.reduceMotion)"), 'the top-level dialog inherits the project reduced-motion class even though it is outside appContainer');
@@ -86,7 +107,19 @@ check(source.includes('if (!multiPointOpen || multiPointClosing) return;'), 'clo
 check(css.includes('.multi-point-backdrop.visible .multi-point-panel') && css.includes('translateY(8px) scale(.97)'), 'dialog entry combines opacity, translation, and scale');
 check(css.includes('.multi-point-backdrop.closing .multi-point-panel') && css.includes('translateY(6px) scale(.98)'), 'dialog exit has a distinct reverse motion');
 check(css.includes('.multi-point-backdrop.opening, .multi-point-backdrop.closing { visibility: visible; pointer-events: auto; }'), 'opening and closing backdrops block background pointer input from the first frame');
-check(css.includes('.multi-point-backdrop.closing { opacity: 0; transition-duration: .15s; }'), 'dialog exit timing matches its completion lifecycle');
+const closingBackdropRule = (css.match(/^\.multi-point-backdrop\.closing\s*\{([^}]*)\}/m) || [, ''])[1];
+const closingPanelRule = (css.match(/^\.multi-point-backdrop\.closing\s+\.multi-point-panel\s*\{([^}]*)\}/m) || [, ''])[1];
+check(
+  /(?:^|;)\s*opacity:\s*0\s*(?:;|$)/.test(closingBackdropRule)
+    && closingBackdropRule.includes(`opacity ${multiPointExit.ms}ms var(--ease-in)`)
+    && closingBackdropRule.includes(`visibility ${multiPointExit.ms}ms var(--ease-in)`),
+  `dialog exit backdrop fades opacity and visibility over ${multiPointExit.ms}ms with --ease-in, matching the main.js close timeout`
+);
+check(
+  closingPanelRule.includes(`opacity ${multiPointExit.ms}ms var(--ease-in)`)
+    && closingPanelRule.includes(`transform ${multiPointExit.ms}ms var(--ease-in)`),
+  `dialog exit panel transitions opacity and transform over ${multiPointExit.ms}ms with --ease-in, matching the main.js close timeout`
+);
 check(!source.includes('dialog.multiPointSpeed') && !translations.includes('dialog.multiPointSpeed') && !translations.includes('status.addPointValueOnly'), 'obsolete speed-view restriction text is removed');
 
 const curveModelScript = html.indexOf('<script src="js/curve-model.js"></script>');
@@ -101,7 +134,7 @@ html.replace(/\bid="([^"]+)"/g, (match, id) => {
   return match;
 });
 check(new Set(htmlIds).size === htmlIds.length, 'index.html contains no duplicate IDs');
-const newV130Ids = [
+const physicsControlIds = [
   'stiffSlider',
   'stiffValue',
   'settleSlider',
@@ -113,8 +146,8 @@ const newV130Ids = [
   'sparseKeysToggle',
   'clearBakedBtn'
 ];
-newV130Ids.forEach((id) => {
-  check(htmlIds.filter((candidate) => candidate === id).length === 1, `v1.3.0 control exists with a unique ID: #${id}`);
+physicsControlIds.forEach((id) => {
+  check(htmlIds.filter((candidate) => candidate === id).length === 1, `physics control exists with a unique ID: #${id}`);
 });
 
 const elasticPanel = html.slice(html.indexOf('id="elasticParamsPanel"'), html.indexOf('id="bounceParamsPanel"'));
@@ -130,8 +163,28 @@ check(bouncePanel.includes('class="param-subgroup"') && bouncePanel.includes('id
   const tag = (html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`)) || [''])[0];
   check(tag.includes('type="range"') && tag.includes(`title=`) && tag.includes(`aria-label=`) && tag.includes(`data-i18n-title="${key}"`) && tag.includes(`data-i18n-aria-label="${key}"`), `#${id} exposes accessible title and aria-label bindings`);
 });
-const graphPage = html.slice(html.indexOf('<section class="settings-page" data-page="graph"'), html.indexOf('</section>', html.indexOf('<section class="settings-page" data-page="graph"')));
-check(graphPage.includes('for="sparseKeysToggle"') && graphPage.includes('id="sparseKeysToggle" type="checkbox" checked') && graphPage.includes('data-i18n="settings.sparseKeys"'), 'Graph settings page exposes the checked sparseKeysToggle switch with its label');
+const graphPageAttr = html.indexOf('data-page="graph"');
+check(graphPageAttr > 0, 'Graph settings page section exists');
+const graphPageStart = html.lastIndexOf('<section', graphPageAttr);
+const graphPageTag = (html.slice(graphPageStart).match(/^<section[^>]*>/) || [''])[0];
+check(
+  /\bclass="settings-page"/.test(graphPageTag)
+    && /\brole="tabpanel"/.test(graphPageTag)
+    && /\baria-labelledby="settingsTabGraph"/.test(graphPageTag)
+    && /\bhidden\b/.test(graphPageTag),
+  'Graph settings page is a hidden tabpanel section labelled by its tab'
+);
+const graphPage = html.slice(graphPageStart, html.indexOf('</section>', graphPageStart));
+const sparseKeysInput = (graphPage.match(/<input[^>]*id="sparseKeysToggle"[^>]*>/) || [''])[0];
+check(
+  graphPage.includes('for="sparseKeysToggle"')
+    && /\btype="checkbox"/.test(sparseKeysInput)
+    && /\brole="switch"/.test(sparseKeysInput)
+    && /\baria-checked="true"/.test(sparseKeysInput)
+    && /\bchecked\b/.test(sparseKeysInput)
+    && graphPage.includes('data-i18n="settings.sparseKeys"'),
+  'Graph settings page exposes the checked sparseKeysToggle switch (role="switch", aria-checked="true") with its label'
+);
 const sparseKeysRow = (graphPage.match(/<label[^>]*for="sparseKeysToggle"[^>]*>[\s\S]*?<\/label>/) || [''])[0];
 check(sparseKeysRow.includes('data-i18n-title="settings.sparseKeysHint"') && /\stitle="[^"]+"/.test(sparseKeysRow), '#sparseKeysToggle setting row binds the settings.sparseKeysHint tooltip with a fallback title');
 const easeActions = html.slice(html.indexOf('<div class="easecopy-actions">'), html.indexOf('</div>', html.indexOf('<div class="easecopy-actions">')));

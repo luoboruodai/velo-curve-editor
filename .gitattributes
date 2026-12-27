@@ -1,0 +1,10 @@
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.icns binary
+*.tox binary
+*.toe binary
+*.zip binary
+*.exe binary
+*.dmg binary

@@ -31,7 +31,8 @@ def write_report(path: Path | None, report: dict) -> None:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + '.candidate')
-    temporary.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    with temporary.open('w', encoding='utf-8', newline='\n') as handle:
+        handle.write(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     os.replace(temporary, path)
 
 

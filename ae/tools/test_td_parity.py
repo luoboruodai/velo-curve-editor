@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import math
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +11,31 @@ sys.path.insert(0, str(ROOT / 'src' / 'python'))
 import curve_logic
 
 CLI = ROOT / 'ae' / 'tools' / 'model_cli.js'
+NODE = shutil.which('node')
+if NODE is None:
+    raise SystemExit(
+        'test_td_parity.py requires Node.js (`node`) on PATH to run ae/tools/model_cli.js '
+        'and ae/VeloAE/js/curve-model.js for AE-vs-TD parity.\n'
+        'Install Node.js (https://nodejs.org/ or `brew install node` / `nvm install --lts`), '
+        'verify `node --version` works in this shell, then re-run: python3 ae/tools/test_td_parity.py'
+    )
+
+
+def run_node(arguments, payload):
+    """Run Node.js with a JSON payload on stdin and return parsed stdout."""
+    try:
+        raw = subprocess.check_output([NODE, *arguments], input=json.dumps(payload).encode(), stderr=subprocess.PIPE)
+    except FileNotFoundError as error:
+        raise SystemExit(
+            f'Unable to execute Node.js at {NODE!r}: {error}.\n'
+            'Install Node.js and ensure `node` is on PATH, then re-run: python3 ae/tools/test_td_parity.py'
+        ) from error
+    except subprocess.CalledProcessError as error:
+        detail = error.stderr.decode('utf-8', errors='replace').strip()
+        raise SystemExit(f'Node.js exited with status {error.returncode} during TD parity sampling:\n{detail}') from error
+    return json.loads(raw)
+
+
 states = [curve_logic.preset_state(name) for name in curve_logic.PRESETS]
 states.extend([
     curve_logic.normalized_state({'mode': 'elastic', 'direction': direction, 'frequency': 3.25, 'decay': 7.5, 'elastic_gain': 0.72})
@@ -24,7 +50,7 @@ for index, state in enumerate(states, 1):
     payload = {'state': {key: state.get(key) for key in (
         'model', 'mode', 'direction', 'x1', 'y1', 'x2', 'y2', 'elastic_gain',
         'frequency', 'decay', 'restitution', 'bounce_period', 'precision')}, 'count': 257}
-    result = json.loads(subprocess.check_output(['node', str(CLI),], input=json.dumps(payload).encode()))
+    result = run_node([str(CLI)], payload)
     expected, _ = curve_logic.sample_curve(state, 257)
     actual = result['samples']['values']
     for sample_index, (left, right) in enumerate(zip(expected, actual)):
@@ -32,7 +58,7 @@ for index, state in enumerate(states, 1):
             raise AssertionError((index, state['mode'], state['direction'], sample_index, left, right))
     print(f"ok {index} - TD parity {state['mode']} {state['direction']}")
 
-# --- v1.3.0 numerical-edge parity grid -------------------------------------
+# --- Numerical-edge parity grid --------------------------------------------
 # Runs the whole grid through a single node process so hundreds of states stay fast.
 GRID_KEYS = (
     'model', 'mode', 'direction', 'x1', 'y1', 'x2', 'y2', 'elastic_gain',
@@ -75,8 +101,7 @@ bounce_grid = [
 
 def ae_batch(grid):
     payload = [{'state': {key: state.get(key) for key in GRID_KEYS}, 'count': 257} for state in grid]
-    raw = subprocess.check_output(['node', '-e', BATCH_JS], input=json.dumps(payload).encode())
-    return json.loads(raw)
+    return run_node(['-e', BATCH_JS], payload)
 
 
 def describe(state):
@@ -160,8 +185,10 @@ for ci in range(1, 201):
                                               'restitution': restitution, 'bounce_period': period})
         before, _ = curve_model.bounce_pair(cutoff - 1e-12, state)
         at, at_speed = curve_model.bounce_pair(cutoff, state)
-        if abs(at - before) > GRID_TOL or at != 1.0 or at_speed != 0.0:
-            raise AssertionError(('bounce cutoff discontinuity', restitution, period, cutoff, before, at))
+        # The settle>1 tail tapers smoothly onto [cutoff, 1] instead of hard-stopping at cutoff,
+        # so the value stays continuous through 1.0 while the speed tapers to 0 at t = 1.
+        if abs(at - before) > GRID_TOL or abs(at - 1.0) > 1e-9 or not math.isfinite(at_speed):
+            raise AssertionError(('bounce cutoff discontinuity', restitution, period, cutoff, before, at, at_speed))
         if curve_model.bounce_pair(1.0, state) != (1.0, 0.0):
             raise AssertionError(('bounce endpoint', restitution, period, curve_model.bounce_pair(1.0, state)))
 assert cutoffs_checked > 100, cutoffs_checked

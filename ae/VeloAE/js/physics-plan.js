@@ -1,5 +1,6 @@
 // Velo physics keyframe planner — damped-spring overshoot ("Elastic"), gravity bounce
-// ("Bounce") and overshoot-capable Bezier splitting.
+// ("Bounce"), overshoot-capable Bezier splitting and the four-mode easing wheel
+// ("linear", "attack", "return", "yoyo") with OUT / IN / INOUT composition.
 //
 // Dual-environment "wheel": loaded by the CEP panel (browser), by Node tooling and by
 // the After Effects ExtendScript host through $.evalFile, so the source is strictly
@@ -8,11 +9,12 @@
 // Plan shape:
 //   { keys: [{ t, v, hl: [dx, dy], hr: [dx, dy] }], start: [dx, dy], end: [dx, dy] }
 //     t     frame offset from the segment's first key (0 < t < dtFrames, increasing)
-//     v     normalized value (0 at the first key, dv at the last key)
+//     v     normalized value (0 at the first key, dv at the last key; yoyo returns to 0)
 //     hl    incoming handle offset [frames, value] from the key (hl[0] <= 0)
 //     hr    outgoing handle offset [frames, value] from the key (hr[0] >= 0)
 //     start outgoing handle offset of the implicit first key at (0, 0)
 //     end   incoming handle offset of the implicit last key at (dtFrames, dv)
+//   keys holds at most MAX_PLAN_KEYS (64) entries, matching host validPhysicsPayload.
 
 var VeloPhysics = (function (root, factory) {
     var api = factory();
@@ -36,7 +38,7 @@ var VeloPhysics = (function (root, factory) {
     function () {
         "use strict";
 
-        var VERSION = "1.3.0";
+        var VERSION = "1.4.0";
 
         // Spring: fraction of amplitude retained after one full oscillation.
         var SPRING_CYCLE_DECAY = 0.44;
@@ -51,6 +53,25 @@ var VeloPhysics = (function (root, factory) {
         // VeloModel canvas limits (see curve-model.js MAX_SEGMENTS / y range).
         var MAX_PLAN_SEGMENTS = 16;
         var CANVAS_Y_LIMIT = 8;
+        // Host validPhysicsPayload accepts at most 64 sparse keys per plan.
+        var MAX_PLAN_KEYS = 64;
+        // INOUT joins two halves plus one midpoint key: 2 * 31 + 1 = 63 <= 64.
+        var MAX_HALF_KEYS = 31;
+        var MAX_AMP = 400;
+        var MAX_OVERSHOOT = 2;
+
+        // Reason codes reported by planDetailed / framesFromSpanDetailed when a plan is null.
+        var REASONS = {
+            INVALID_SPAN: "invalid-span",
+            SPAN_TOO_SHORT: "span-too-short",
+            INVALID_FPS: "invalid-fps",
+            INVALID_DELTA: "invalid-delta",
+            UNKNOWN_KIND: "unknown-kind",
+            UNKNOWN_MODE: "unknown-mode",
+            INVALID_BEZIER: "invalid-bezier",
+            DEGENERATE: "degenerate",
+            NO_SPLIT_NEEDED: "no-split-needed"
+        };
 
         function isFiniteNumber(value) {
             return typeof value === "number" && isFinite(value);
@@ -94,6 +115,49 @@ var VeloPhysics = (function (root, factory) {
             return isFinite(value) ? clamp(value, 0, 1) : null;
         }
 
+        // Overshoot amount in [0, MAX_OVERSHOOT]; absent or non-finite input keeps fallback.
+        function overshootParam(params, fallback) {
+            if (!params || typeof params !== "object") return fallback;
+            var raw = params.overshoot;
+            if (raw === undefined || raw === null || raw === "") return fallback;
+            var value = Number(raw);
+            return isFinite(value) ? clamp(value, 0, MAX_OVERSHOOT) : fallback;
+        }
+
+        // Normalized easing-wheel mode ("" when omitted so legacy planning stays untouched).
+        function modeParam(params) {
+            if (!params || typeof params !== "object") return "";
+            var raw = params.mode;
+            if (raw === undefined || raw === null) return "";
+            return String(raw).toLowerCase();
+        }
+
+        // Normalized side: OUT (default and unknown values), IN or INOUT.
+        function sideParam(params) {
+            if (!params || typeof params !== "object" || params.side === undefined || params.side === null) {
+                return "OUT";
+            }
+            var raw = String(params.side).toUpperCase();
+            return raw === "IN" || raw === "INOUT" ? raw : "OUT";
+        }
+
+        // Exact frame count for a known span; refuses to guess when span or fps is unknown.
+        function framesFromSpanDetailed(spanSec, fps) {
+            var seconds = toFinite(spanSec, NaN);
+            if (!isFiniteNumber(seconds) || !(seconds > 0)) return { frames: null, reason: REASONS.INVALID_SPAN };
+            var rate = toFinite(fps, NaN);
+            if (!isFiniteNumber(rate) || !(rate > 0)) return { frames: null, reason: REASONS.INVALID_FPS };
+            var exact = seconds * rate;
+            if (!isFiniteNumber(exact)) return { frames: null, reason: REASONS.INVALID_SPAN };
+            var frames = Math.round(exact);
+            if (frames < 2) return { frames: null, reason: REASONS.SPAN_TOO_SHORT };
+            return { frames: frames, reason: null };
+        }
+
+        function framesFromSpan(spanSec, fps) {
+            return framesFromSpanDetailed(spanSec, fps).frames;
+        }
+
         function validSpan(dtFrames) {
             return isFiniteNumber(dtFrames) && dtFrames >= 2;
         }
@@ -114,7 +178,9 @@ var VeloPhysics = (function (root, factory) {
         function boundOut(dv, dtFrames, params) {
             if (!validSpan(dtFrames) || !validDelta(dv)) return null;
 
-            var amp = rangeParam(params, "amp", 100, 0, 100) / 100;
+            var amp = rangeParam(params, "amp", 100, 0, MAX_AMP) / 100;
+            var overshoot = overshootParam(params, 1);
+            var effectiveAmp = overshoot === 1 ? amp : amp * overshoot;
             var stiff = rangeParam(params, "stiff", 50, 0, 100) / 100;
             var settle = rangeParam(params, "settle", 50, 0, 100) / 100;
             var mainFraction = optionalFraction(params, "main");
@@ -130,12 +196,12 @@ var VeloPhysics = (function (root, factory) {
 
             var main = anchorTime(mainFraction === null ? 0.35 * dtFrames : mainFraction * dtFrames, dtFrames);
 
-            var firstAmp = dv * decay * amp;
+            var firstAmp = dv * decay * effectiveAmp;
             if (Math.abs(firstAmp) <= 1e-9 * Math.max(1, Math.abs(dv))) return null;
 
             // Per-half-cycle decay ratio: settle = 0 stretches the tail until it reaches
             // 1% of the initial overshoot, settle = 100 snaps to a brisk 0.15 ratio.
-            var relAmp = Math.abs(decay * amp);
+            var relAmp = Math.abs(decay * effectiveAmp);
             var firstPeak = main + phase * period;
             var fillRatio = 0.15;
             if (relAmp > 0.01 && dtFrames - firstPeak > halfPeriod) {
@@ -399,18 +465,337 @@ var VeloPhysics = (function (root, factory) {
             };
         }
 
-        function plan(mode, dv, dtFrames, params) {
+        // -------------------------------------------------- IN-OUT composition
+
+        // Evenly thins an oversized key list, keeping both end keys. Dropping interior
+        // keys only widens neighbour gaps, so existing handle lengths stay in bounds.
+        function thinKeys(keys, maxCount) {
+            if (!(keys instanceof Array) || keys.length <= maxCount || maxCount < 2) return keys;
+            var picked = [];
+            var lastIndex = -1;
+            var i, index;
+            for (i = 0; i < maxCount; i += 1) {
+                index = Math.round(i * (keys.length - 1) / (maxCount - 1));
+                if (index <= lastIndex) index = lastIndex + 1;
+                if (index >= keys.length) break;
+                picked.push(keys[index]);
+                lastIndex = index;
+            }
+            return picked;
+        }
+
+        function capPlan(sourcePlan) {
+            if (!sourcePlan || !(sourcePlan.keys instanceof Array)) return null;
+            if (sourcePlan.keys.length <= MAX_PLAN_KEYS) return sourcePlan;
+            return {
+                keys: thinKeys(sourcePlan.keys, MAX_PLAN_KEYS),
+                start: sourcePlan.start,
+                end: sourcePlan.end
+            };
+        }
+
+        // Scales a plan's values and vertical handle offsets by factor (horizontal
+        // offsets and times are untouched). Returns the input untouched for factor 1.
+        function scalePlanValues(sourcePlan, factor) {
+            if (!sourcePlan || !(sourcePlan.keys instanceof Array)) return null;
+            if (factor === 1) return sourcePlan;
+            var keys = [];
+            var i, key;
+            for (i = 0; i < sourcePlan.keys.length; i += 1) {
+                key = sourcePlan.keys[i];
+                keys.push({
+                    t: key.t,
+                    v: key.v * factor,
+                    hl: [key.hl[0], key.hl[1] * factor],
+                    hr: [key.hr[0], key.hr[1] * factor]
+                });
+            }
+            return {
+                keys: keys,
+                start: [sourcePlan.start[0], sourcePlan.start[1] * factor],
+                end: [sourcePlan.end[0], sourcePlan.end[1] * factor]
+            };
+        }
+
+        // Minimal C1-continuous S-curve for spans too short to hold two 2-frame halves.
+        function midpointFallback(dv, dtFrames) {
+            var mid = dtFrames / 2;
+            var handle = mid * 0.5;
+            return {
+                keys: [{ t: mid, v: dv / 2, hl: [-handle, 0], hr: [handle, 0] }],
+                start: [handle, 0],
+                end: [-handle, 0]
+            };
+        }
+
+        // Joins an OUT half plan (spanning [0, dtFrames / 2] with delta dv / 2) with its
+        // own mirror: IN half on [0, dt/2] over [0, dv/2], OUT half on [dt/2, dt] over
+        // [dv/2, dv]. The shared midpoint key takes hl = -outHalf.start and hr = +outHalf.start,
+        // so both one-sided cubic derivatives match exactly (C1 continuity).
+        function composeInOut(outHalf, dv, dtFrames) {
+            if (!outHalf || !(outHalf.keys instanceof Array) || !validSpan(dtFrames) || !isFiniteNumber(dv)) return null;
+            var halfDt = dtFrames / 2;
+            var halfDv = dv / 2;
+            var halfKeys = thinKeys(outHalf.keys, MAX_HALF_KEYS);
+            var trimmed = { keys: halfKeys, start: outHalf.start, end: outHalf.end };
+            var inHalf = mirror(trimmed, halfDv, halfDt);
+            if (!inHalf) return null;
+
+            var keys = [];
+            var i, key;
+            for (i = 0; i < inHalf.keys.length; i += 1) {
+                key = inHalf.keys[i];
+                keys.push({ t: key.t, v: key.v, hl: key.hl.slice(), hr: key.hr.slice() });
+            }
+            keys.push({
+                t: halfDt,
+                v: halfDv,
+                hl: [negate(outHalf.start[0]), negate(outHalf.start[1])],
+                hr: [outHalf.start[0], outHalf.start[1]]
+            });
+            for (i = 0; i < halfKeys.length; i += 1) {
+                key = halfKeys[i];
+                keys.push({ t: halfDt + key.t, v: halfDv + key.v, hl: key.hl.slice(), hr: key.hr.slice() });
+            }
+            return {
+                keys: keys,
+                start: inHalf.start.slice(),
+                end: outHalf.end.slice()
+            };
+        }
+
+        // Applies OUT / IN / INOUT to an OUT builder whose values scale linearly in dv.
+        function applySide(builder, dv, dtFrames, params, side) {
+            var full = builder(dv, dtFrames, params);
+            if (!full) return null;
+            if (side === "IN") return capPlan(mirror(full, dv, dtFrames));
+            if (side !== "INOUT") return capPlan(full);
+            if (dtFrames < 4) return midpointFallback(dv, dtFrames);
+            var halfDt = dtFrames / 2;
+            var half = builder(dv / 2, halfDt, params);
+            if (!half) return null;
+            return composeInOut(half, dv, dtFrames);
+        }
+
+        // ----------------------------------------------------- Easing wheel modes
+
+        // Straight interpolation between the two endpoints; no auxiliary keys.
+        function linearPlan() {
+            return { keys: [], start: [0, 0], end: [0, 0] };
+        }
+
+        // Attack: steep front-loaded launch with a long flat settle and optional overshoot.
+        function attackOut(dv, dtFrames, params) {
             if (!validSpan(dtFrames) || !validDelta(dv)) return null;
+            var stiff = rangeParam(params, "stiff", 50, 0, 100) / 100;
+            var overshoot = overshootParam(params, 0);
+            var mainFraction = optionalFraction(params, "main");
+            var peakAmp = Math.abs(dv) * 0.22 * overshoot;
+
+            if (peakAmp <= 1e-9 * Math.max(1, Math.abs(dv))) {
+                return {
+                    keys: [],
+                    start: [dtFrames * (0.14 - 0.1 * stiff), dv * (0.62 + 0.3 * stiff)],
+                    end: [-dtFrames * (0.32 + 0.28 * stiff), 0]
+                };
+            }
+
+            var main = anchorTime(mainFraction === null ? 0.3 * dtFrames : mainFraction * dtFrames, dtFrames);
+            var inSpan = main * 0.45;
+            var slope = dv * Math.min(1.5 + 0.8 * stiff, 1.9) / main;
+            var peakT = main + (dtFrames - main) * 0.32;
+            var peakV = dv + signOf(dv) * peakAmp;
+            var gap = peakT - main;
+            var tail = dtFrames - peakT;
+            var hrX = Math.min(gap * 0.42, 0.85 * peakAmp / Math.abs(slope));
+
+            return {
+                keys: [
+                    { t: main, v: dv, hl: [-inSpan, -slope * inSpan], hr: [hrX, slope * hrX] },
+                    { t: peakT, v: peakV, hl: [-gap * 0.42, 0], hr: [tail * 0.42, 0] }
+                ],
+                start: [main * 0.18, dv * (0.55 + 0.35 * stiff)],
+                end: [-tail * 0.42, 0]
+            };
+        }
+
+        // Return: crosses the target, overshoots past it, then returns onto it (back family).
+        function returnOut(dv, dtFrames, params) {
+            if (!validSpan(dtFrames) || !validDelta(dv)) return null;
+            var overshoot = overshootParam(params, 1);
+            var mainFraction = optionalFraction(params, "main");
+            var peakAmp = Math.abs(dv) * 0.16 * overshoot;
+
+            if (peakAmp <= 1e-9 * Math.max(1, Math.abs(dv))) {
+                return {
+                    keys: [],
+                    start: [dtFrames * 0.28, dv * 0.15],
+                    end: [-dtFrames * 0.3, 0]
+                };
+            }
+
+            var main = anchorTime(mainFraction === null ? 0.52 * dtFrames : mainFraction * dtFrames, dtFrames);
+            var inSpan = main * 0.35;
+            var slope = dv * 2 / main;
+            var peakT = main + (dtFrames - main) * 0.38;
+            var peakV = dv + signOf(dv) * peakAmp;
+            var gap = peakT - main;
+            var tail = dtFrames - peakT;
+            var hrX = Math.min(gap * 0.42, 0.85 * peakAmp / Math.abs(slope));
+
+            return {
+                keys: [
+                    { t: main, v: dv, hl: [-inSpan, -slope * inSpan], hr: [hrX, slope * hrX] },
+                    { t: peakT, v: peakV, hl: [-gap * 0.42, 0], hr: [tail * 0.42, 0] }
+                ],
+                start: [main * 0.3, 0],
+                end: [-tail * 0.42, 0]
+            };
+        }
+
+        // Yoyo: rises from 0 to dv * peak, holds flat for hold * dtFrames, then returns
+        // to 0 at dtFrames. The implicit last endpoint value is 0 (back to start).
+        function yoyoPlan(dv, dtFrames, params, side) {
+            if (!validSpan(dtFrames) || !validDelta(dv)) return null;
+            var peakScale = rangeParam(params, "peak", 1, 0, 2);
+            var holdFrac = rangeParam(params, "hold", 0, 0, 0.8);
+            var peakV = dv * peakScale;
+            if (Math.abs(peakV) <= 1e-9 * Math.max(1, Math.abs(dv))) return null;
+
+            var maxHold = Math.max(0, dtFrames - 2);
+            var holdSpan = clamp(dtFrames * holdFrac, 0, maxHold);
+            var travel = dtFrames - holdSpan;
+            var riseShare = side === "IN" ? 0.62 : (side === "INOUT" ? 0.5 : 0.38);
+            var tUp = clamp(travel * riseShare, 1, travel - 1);
+            var tDown = tUp + holdSpan;
+            var split = tDown - tUp >= 1e-6;
+            if (!split) tDown = tUp;
+
+            var upSpan = tUp;
+            var downSpan = dtFrames - tDown;
+            var start, upIn, downOut, end;
+            if (side === "IN") {
+                start = [upSpan * 0.42, 0];
+                upIn = [-upSpan * 0.42, -peakV * 0.55];
+                downOut = [downSpan * 0.45, 0];
+                end = [-downSpan * 0.12, peakV * 0.45];
+            } else if (side === "INOUT") {
+                start = [upSpan * 0.38, 0];
+                upIn = [-upSpan * 0.38, 0];
+                downOut = [downSpan * 0.38, 0];
+                end = [-downSpan * 0.38, 0];
+            } else {
+                start = [upSpan * 0.12, peakV * 0.72];
+                upIn = [-upSpan * 0.45, 0];
+                downOut = [downSpan * 0.42, 0];
+                end = [-downSpan * 0.42, 0];
+            }
+
+            if (!split) {
+                return {
+                    keys: [{ t: tUp, v: peakV, hl: upIn, hr: downOut }],
+                    start: start,
+                    end: end,
+                    // Yoyo returns to the start value, so the span's end key moves back to 0.
+                    endValue: 0
+                };
+            }
+            var holdHandle = holdSpan * 0.4;
+            return {
+                keys: [
+                    { t: tUp, v: peakV, hl: upIn, hr: [holdHandle, 0] },
+                    { t: tDown, v: peakV, hl: [-holdHandle, 0], hr: downOut }
+                ],
+                start: start,
+                end: end,
+                endValue: 0
+            };
+        }
+
+        // -------------------------------------------------------------- Planner
+
+        function bezierSource(params) {
+            if (params && typeof params === "object") {
+                if (params.seg4 !== undefined && params.seg4 !== null) return params.seg4;
+                if (params.points !== undefined && params.points !== null) return params.points;
+            }
+            return [0.34, 0, 0.64, 1.56];
+        }
+
+        function bezierSidePlan(seg4, dv, dtFrames, params, side) {
+            var full = scalePlanValues(bezierPlan(seg4, dtFrames, 1, params), dv);
+            if (!full) return null;
+            if (side === "IN") return capPlan(mirror(full, dv, dtFrames));
+            if (side !== "INOUT") return capPlan(full);
+            if (dtFrames < 4) return midpointFallback(dv, dtFrames);
+            var halfDt = dtFrames / 2;
+            var half = scalePlanValues(bezierPlan(seg4, halfDt, 1, params), dv / 2);
+            if (!half) return null;
+            return composeInOut(half, dv, dtFrames);
+        }
+
+        // Plans sparse keys and reports why a null plan was returned. When dtFrames is
+        // omitted it is resolved only from explicit params.spanSec + params.fps; an
+        // unknown span yields null with a reason code instead of assuming a default.
+        function planDetailed(mode, dv, dtFrames, params) {
+            var hasParams = params && typeof params === "object";
+            var frames = dtFrames;
+            if (frames === undefined || frames === null) {
+                var resolved = framesFromSpanDetailed(
+                    hasParams ? params.spanSec : undefined,
+                    hasParams ? params.fps : undefined
+                );
+                if (resolved.frames === null) return { plan: null, reason: resolved.reason };
+                frames = resolved.frames;
+            }
+            if (!validSpan(frames)) return { plan: null, reason: REASONS.INVALID_SPAN };
+            if (!validDelta(dv)) return { plan: null, reason: REASONS.INVALID_DELTA };
+
             var kind = String(mode === undefined || mode === null ? "" : mode).toUpperCase();
+            var shape = modeParam(params);
+            if (!shape) {
+                if (kind === "LINEAR" || kind === "ATTACK" || kind === "RETURN" || kind === "YOYO") {
+                    shape = kind.toLowerCase();
+                    kind = "ELASTIC";
+                }
+            } else if (shape !== "linear" && shape !== "attack" && shape !== "return" && shape !== "yoyo") {
+                return { plan: null, reason: REASONS.UNKNOWN_MODE };
+            }
+            if (kind !== "ELASTIC" && kind !== "BOUNCE" && kind !== "BEZIER") {
+                return { plan: null, reason: REASONS.UNKNOWN_KIND };
+            }
+
+            var side = sideParam(params);
             var result;
-            if (kind === "ELASTIC") result = boundOut(dv, dtFrames, params);
-            else if (kind === "BOUNCE") result = ballOut(dv, dtFrames, params);
-            else return null;
-            if (!result) return null;
-            var side = params && params.side !== undefined && params.side !== null
-                ? String(params.side).toUpperCase()
-                : "OUT";
-            return side === "IN" ? mirror(result, dv, dtFrames) : result;
+            if (shape === "linear") return { plan: linearPlan(), reason: null };
+            if (shape === "yoyo") {
+                result = yoyoPlan(dv, frames, params, side);
+                return result ? { plan: result, reason: null } : { plan: null, reason: REASONS.DEGENERATE };
+            }
+            if (shape === "attack") {
+                result = applySide(attackOut, dv, frames, params, side);
+                return result ? { plan: result, reason: null } : { plan: null, reason: REASONS.DEGENERATE };
+            }
+            if (shape === "return") {
+                result = applySide(returnOut, dv, frames, params, side);
+                return result ? { plan: result, reason: null } : { plan: null, reason: REASONS.DEGENERATE };
+            }
+            if (kind === "ELASTIC") {
+                result = applySide(boundOut, dv, frames, params, side);
+                return result ? { plan: result, reason: null } : { plan: null, reason: REASONS.DEGENERATE };
+            }
+            if (kind === "BOUNCE") {
+                result = applySide(ballOut, dv, frames, params, side);
+                return result ? { plan: result, reason: null } : { plan: null, reason: REASONS.DEGENERATE };
+            }
+            var seg4 = bezierSource(params);
+            if (!(seg4 instanceof Array) || seg4.length < 4) return { plan: null, reason: REASONS.INVALID_BEZIER };
+            result = bezierSidePlan(seg4, dv, frames, params, side);
+            return result ? { plan: result, reason: null } : { plan: null, reason: REASONS.NO_SPLIT_NEEDED };
+        }
+
+        function plan(mode, dv, dtFrames, params) {
+            return planDetailed(mode, dv, dtFrames, params).plan;
         }
 
         // -------------------------------------------------------- Bezier split
@@ -462,15 +847,29 @@ var VeloPhysics = (function (root, factory) {
             return roots;
         }
 
-        function bezierPlan(seg4, dtFrames, ye) {
+        // Optional params (4th argument, or 3rd when ye is omitted): params.overshoot in
+        // [0, 2] scales the control-point excursion beyond the [0, endY] chord (1 = as drawn).
+        function bezierPlan(seg4, dtFrames, ye, params) {
             if (!validSpan(dtFrames)) return null;
             if (!(seg4 instanceof Array) || seg4.length < 4) return null;
 
-            var endY = isFiniteNumber(ye) ? clamp(ye, -CANVAS_Y_LIMIT, CANVAS_Y_LIMIT) : 1;
+            var options = params;
+            var rawEnd = ye;
+            if (rawEnd && typeof rawEnd === "object" && options === undefined) {
+                options = rawEnd;
+                rawEnd = undefined;
+            }
+            var endY = isFiniteNumber(rawEnd) ? clamp(rawEnd, -CANVAS_Y_LIMIT, CANVAS_Y_LIMIT) : 1;
             var x1 = clamp(toFinite(seg4[0], 0.42), 0, 1);
             var y1 = clamp(toFinite(seg4[1], 0), -CANVAS_Y_LIMIT, CANVAS_Y_LIMIT);
             var x2 = clamp(toFinite(seg4[2], 0.58), 0, 1);
             var y2 = clamp(toFinite(seg4[3], 1), -CANVAS_Y_LIMIT, CANVAS_Y_LIMIT);
+
+            var overshoot = overshootParam(options, 1);
+            if (overshoot !== 1) {
+                y1 = clamp(y1 * overshoot, -CANVAS_Y_LIMIT, CANVAS_Y_LIMIT);
+                y2 = clamp(endY + (y2 - endY) * overshoot, -CANVAS_Y_LIMIT, CANVAS_Y_LIMIT);
+            }
 
             var whole = [[0, 0], [x1, y1], [x2, y2], [1, endY]];
             var raw = cubicExtrema(y1, y2, endY);
@@ -594,10 +993,21 @@ var VeloPhysics = (function (root, factory) {
 
         return {
             VERSION: VERSION,
+            REASONS: REASONS,
+            MAX_PLAN_KEYS: MAX_PLAN_KEYS,
+            MAX_AMP: MAX_AMP,
+            MAX_OVERSHOOT: MAX_OVERSHOOT,
             boundOut: boundOut,
             ballOut: ballOut,
             mirror: mirror,
+            composeInOut: composeInOut,
+            attackOut: attackOut,
+            returnOut: returnOut,
+            yoyoPlan: yoyoPlan,
+            framesFromSpan: framesFromSpan,
+            framesFromSpanDetailed: framesFromSpanDetailed,
             plan: plan,
+            planDetailed: planDetailed,
             bezierPlan: bezierPlan,
             planToSegments: planToSegments
         };

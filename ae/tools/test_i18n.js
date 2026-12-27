@@ -68,6 +68,136 @@ NEW_V130_KEYS.forEach((key) => {
     check(typeof rendered === 'string' && rendered.trim().length > 0 && rendered !== key, `v1.3.0 key resolves via t() in ${language}: ${key}`);
   });
 });
+
+const NEW_V140_KEYS = [
+  'mode.linear',
+  'mode.attack',
+  'mode.return',
+  'mode.yoyo',
+  'param.overshoot',
+  'status.flatYoyo',
+  'status.previewActive',
+  'confirm.deletePreset',
+  'confirm.deletePresetYes',
+  'confirm.resetDefaults',
+  'confirm.resetDefaultsYes',
+  'action.cancel',
+  'tooltip.livePreview'
+];
+const REQUIRED_EXISTING_KEYS = [
+  'status.inspecting',
+  'status.applying',
+  'status.reading',
+  'status.readAdjusted'
+];
+NEW_V140_KEYS.forEach((key) => {
+  check(keys.includes(key), `zh-CN key set includes v1.4.0 key: ${key}`);
+});
+NEW_V140_KEYS.concat(REQUIRED_EXISTING_KEYS).forEach((key) => {
+  i18n.LANGUAGES.forEach((language) => {
+    const value = i18n.dictionaries[language][key];
+    check(typeof value === 'string' && value.trim().length > 0, `v1.4.0/required key is present and non-empty in ${language}: ${key}`);
+    const rendered = i18n.t(key, {}, language);
+    check(typeof rendered === 'string' && rendered.trim().length > 0 && rendered !== key, `v1.4.0/required key resolves via t() in ${language}: ${key}`);
+  });
+});
+
+const EXPECTED_V140 = {
+  'zh-CN': {
+    'mode.linear': '线性',
+    'mode.attack': '急袭',
+    'mode.return': '回弹',
+    'mode.yoyo': '往返',
+    'param.overshoot': '超调',
+    'status.flatYoyo': '首尾同值，超调将被压平',
+    'status.previewActive': '实时预览中',
+    'confirm.deletePreset': '确认删除？',
+    'confirm.deletePresetYes': '删除',
+    'confirm.resetDefaults': '将重置语言、主题、预设位置、网格与当前曲线。',
+    'confirm.resetDefaultsYes': '恢复默认',
+    'action.cancel': '取消',
+    'tooltip.livePreview': '拖动时实时预览（单次撤销）'
+  },
+  en: {
+    'mode.linear': 'Linear',
+    'mode.attack': 'Attack',
+    'mode.return': 'Return',
+    'mode.yoyo': 'Yoyo',
+    'param.overshoot': 'Overshoot',
+    'status.flatYoyo': 'Start and end values match; overshoot will flatten',
+    'status.previewActive': 'Live preview',
+    'confirm.deletePreset': 'Delete preset?',
+    'confirm.deletePresetYes': 'Delete',
+    'confirm.resetDefaults': 'Resets language, theme, preset layout, grid, and the current curve.',
+    'confirm.resetDefaultsYes': 'Restore defaults',
+    'action.cancel': 'Cancel',
+    'tooltip.livePreview': 'Live preview while dragging (single undo)'
+  },
+  ja: {
+    'mode.linear': 'リニア',
+    'mode.attack': 'アタック',
+    'mode.return': '戻り',
+    'mode.yoyo': '往復',
+    'param.overshoot': 'オーバーシュート',
+    'status.flatYoyo': '始点と終点が同値のためオーバーシュートは平坦化されます',
+    'status.previewActive': 'ライブプレビュー中',
+    'confirm.deletePreset': 'プリセットを削除？',
+    'confirm.deletePresetYes': '削除',
+    'confirm.resetDefaults': '言語・テーマ・プリセット配置・グリッド・現在のカーブをリセットします。',
+    'confirm.resetDefaultsYes': '初期設定に戻す',
+    'action.cancel': 'キャンセル',
+    'tooltip.livePreview': 'ドラッグ中にライブプレビュー（取り消し1回）'
+  },
+  ko: {
+    'mode.linear': '리니어',
+    'mode.attack': '어택',
+    'mode.return': '리턴',
+    'mode.yoyo': '요요',
+    'param.overshoot': '오버슈트',
+    'status.flatYoyo': '시작과 끝 값이 같아 오버슈트가 평탄화됩니다',
+    'status.previewActive': '실시간 미리보기',
+    'confirm.deletePreset': '프리셋을 삭제할까요?',
+    'confirm.deletePresetYes': '삭제',
+    'confirm.resetDefaults': '언어, 테마, 프리셋 위치, 그리드 및 현재 곡선을 초기화합니다.',
+    'confirm.resetDefaultsYes': '기본값 복원',
+    'action.cancel': '취소',
+    'tooltip.livePreview': '드래그 중 실시간 미리보기 (단일 실행 취소)'
+  }
+};
+i18n.LANGUAGES.forEach((language) => {
+  const expectedKeys = Object.keys(EXPECTED_V140[language]).sort();
+  check(JSON.stringify(expectedKeys) === JSON.stringify(NEW_V140_KEYS.slice().sort()), `${language} v1.4.0 expectation table covers every new key`);
+  expectedKeys.forEach((key) => {
+    check(i18n.t(key, {}, language) === EXPECTED_V140[language][key], `${language} translates v1.4.0 key accurately: ${key}`);
+  });
+});
+
+const CJK_PATTERN = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+const GRID_BUTTON_KEYS = [
+  'mode.linear',
+  'mode.attack',
+  'mode.return',
+  'mode.yoyo',
+  'param.overshoot',
+  'confirm.deletePresetYes',
+  'action.cancel'
+];
+i18n.LANGUAGES.forEach((language) => {
+  GRID_BUTTON_KEYS.forEach((key) => {
+    const label = i18n.t(key, {}, language);
+    if (CJK_PATTERN.test(label)) {
+      const glyphs = label.replace(/\s+/g, '').length;
+      check(glyphs <= 8, `${language} button label fits 280px 3-column grid (<=8 CJK chars, got ${glyphs}): ${key} = ${label}`);
+    } else {
+      check(label.length <= 12, `${language} button label fits 280px 3-column grid (<=12 Latin chars, got ${label.length}): ${key} = ${label}`);
+    }
+  });
+});
+['zh-CN', 'ja', 'ko'].forEach((language) => {
+  const label = i18n.t('confirm.resetDefaultsYes', {}, language);
+  const glyphs = label.replace(/\s+/g, '').length;
+  check(glyphs <= 8, `${language} reset-defaults confirm button stays compact (<=8 CJK chars, got ${glyphs}): ${label}`);
+});
 keys.forEach((key) => {
   const expected = JSON.stringify(placeholdersOf(i18n.dictionaries['zh-CN'][key]));
   i18n.LANGUAGES.forEach((language) => {
@@ -183,7 +313,7 @@ htmlKeys.forEach((key) => {
   check(htmlKeys.includes(key), `index.html binds new v1.3.0 translation key: ${key}`);
 });
 const mainKeys = [];
-main.replace(/'((?:status|error|ease|mode|view|direction|param|preset|settings|action|curve|canvas|preview|speed|group|location|theme|prompt|anchor|color|dialog|shortcut)\.[A-Za-z0-9_]+)'/g, (match, key) => {
+main.replace(/'((?:status|error|ease|mode|view|direction|param|preset|settings|action|curve|canvas|preview|speed|group|location|theme|prompt|anchor|color|dialog|shortcut|confirm|tooltip)\.[A-Za-z0-9_]+)'/g, (match, key) => {
   mainKeys.push(key);
   return match;
 });

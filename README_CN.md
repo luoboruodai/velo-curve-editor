@@ -2,7 +2,7 @@
 
 [English](README_EN.md) · **简体中文**
 
-> 想找 **After Effects CEP 面板（v1.3.0）** 或项目总览？请前往[中文首页](README.zh-CN.md) · [Main README](README.md)。本页介绍独立的 TouchDesigner 原生 COMP（v1.1.0）。
+> 想找 **After Effects CEP 面板（v1.4.0）** 或项目总览？请前往[中文首页](README.zh-CN.md) · [Main README](README.md)。本页介绍独立的 TouchDesigner 原生 COMP（v1.1.0）。
 
 Velo 是原生 TD COMP，用于编辑 **Bezier、Elastic 和 Bounce** 曲线。全部界面与输出均使用原生 Panel、Text、Button、Script CHOP、Script SOP、Geometry 和 Render TOP，不使用 WebRender、HTML 浏览器、外部前端运行时，也不修改 TD 全局主题。
 
@@ -70,6 +70,6 @@ for test in tools/test_*.py; do python3 "$test"; done
 bash tools/build_tox.sh
 ```
 
-v1.1.0 TouchDesigner 版本通过 69 项离线回归、重复一致构建和原生 TD 检查。关键帧导出已验证真实设置按钮、Animation COMP、`fade` 通道与可编辑 `keys` 表；不单独宣称已验收 Animation Editor 内的手动拖拽。
+v1.1.0 TouchDesigner 版本发布时通过 69 项离线回归（当前 TD 离线回归已扩展至 8 个套件共 77 项）、重复一致构建和原生 TD 检查。关键帧导出已验证真实设置按钮、Animation COMP、`fade` 通道与可编辑 `keys` 表；不单独宣称已验收 Animation Editor 内的手动拖拽。
 
 详见[验证说明](docs/VERIFICATION.md)、[更新日志](CHANGELOG.md)与 [TouchDesigner 发布说明](docs/RELEASE_NOTES.md)。

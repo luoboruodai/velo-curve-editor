@@ -16,7 +16,8 @@ def put(relative, content):
     if isinstance(content, bytes):
         path.write_bytes(content)
     else:
-        path.write_text(content, encoding='utf-8')
+        with path.open('w', encoding='utf-8', newline='\n') as handle:
+            handle.write(content)
     MANAGED.append('CurveEditor/' + relative)
 
 
@@ -429,7 +430,8 @@ for path in COMP.glob('*/text.parm'):
 
 root_parm=(BASE/'CurveEditor.parm').read_text()
 for key,value in {'X1':1/3,'Y1':1/3,'X2':2/3,'Y2':2/3}.items():root_parm=set_parm(root_parm,key,value)
-(BASE/'CurveEditor.parm').write_text(root_parm,encoding='utf-8')
+with (BASE/'CurveEditor.parm').open('w',encoding='utf-8',newline='\n') as _fh:
+    _fh.write(root_parm)
 
 # U014: native curve engine and real dialogs; source remains in editable Python modules.
 import runpy
@@ -567,8 +569,10 @@ required = ['.build', 'CurveEditor.n', 'CurveEditor.cparm', 'CurveEditor.parm', 
 ordered = ['# 4 0 0 0 1'] + list(dict.fromkeys(required + lines + entries))
 missing=[rel for rel in ordered[1:] if not (BASE/rel).is_file()]
 if missing:raise ValueError('TOC references missing generated files: '+repr(missing))
-TOC.write_text('\n'.join(ordered) + '\n', encoding='utf-8')
-manifest.write_text('\n'.join(entries) + '\n', encoding='utf-8')
+with TOC.open('w', encoding='utf-8', newline='\n') as _fh:
+    _fh.write('\n'.join(ordered) + '\n')
+with manifest.open('w', encoding='utf-8', newline='\n') as _fh:
+    _fh.write('\n'.join(entries) + '\n')
 print(f'generated {len(entries)} UI files')
 
 for _name, _layer in (('preset_context_bg',89),('preset_context_delete_bg',90),('preset_context_delete',92),('preset_context_delete_label',93),('preset_context_export_bg',90),('preset_context_export',92),('preset_context_export_label',93)):

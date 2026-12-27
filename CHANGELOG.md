@@ -1,5 +1,51 @@
 # Changelog
 
+## [1.4.0] - 2026-12-27
+
+### Added
+
+- **Four easing modes (AE):** Linear, Attack, Return and Yoyo modes shape how a curve travels between keyframes.
+- **Overshoot curve model (AE):** Overshoot joins Bezier, Elastic and Bounce as a first-class curve model.
+- **Live preview with single-step undo (AE):** preview curve edits directly on the selected keyframes and revert the preview in one undo step, with explicit loading states while After Effects responds.
+- **四种缓动模式（AE）：** 新增 Linear、Attack、Return、Yoyo 四种缓动模式。
+- **Overshoot 曲线模型（AE）：** Overshoot（过冲）升级为与 Bezier、Elastic、Bounce 并列的一等曲线模型。
+- **实时预览与单步撤销（AE）：** 编辑曲线时实时预览到选中关键帧，一次撤销即可还原；After Effects 响应期间显示明确的加载状态。
+
+### Changed
+
+- **Native multi-dimensional Bezier (AE):** Position, Scale, Anchor Point and Color curves write native keyframes and Temporal Ease instead of baking a single segment into 25 dense keys, with upward overshoot preserved.
+- **Accessibility and narrow-panel layout (AE):** all theme presets meet WCAG AA contrast, narrow panels lay out controls without truncation, and interactive controls expose keyboard and screen-reader semantics.
+- **原生多维 Bezier（AE）：** Position、Scale、Anchor Point 与 Color 直接写入原生关键帧与 Temporal Ease，单段不再烘焙为 25 个密集关键帧，并保留向上过冲。
+- **无障碍与窄面板布局（AE）：** 全部主题预设满足 WCAG AA 对比度，窄面板下控件不再截断，交互控件补齐键盘与屏幕阅读器语义。
+
+### Fixed
+
+- **True In-Out sparse physics (AE):** In-Out Elastic and Bounce curves write genuine In-Out sparse keyframes instead of degrading to Out.
+- **Idempotent re-apply (AE):** re-applying a curve to the same selection no longer accumulates duplicate keys or drifts.
+- **Multi-span and multi-property speeds (AE):** written keyframe speeds stay correct across multiple spans and multiple properties.
+- **Preview revert on After Effects 2026 (AE):** `revertPreview()` now uses Edit > Undo (`app.executeCommand(16)`) instead of `app.undo()`, which does not exist in After Effects 2026 ExtendScript.
+- **Yoyo end value (AE):** Yoyo plans and dense-bake fallbacks declare `endValue: 0`, so the end key returns to the start value instead of staying at the target.
+- **True Linear interpolation (AE):** Linear mode writes genuine `LINEAR` keyframes instead of a zero-speed, 0.1%-influence Bezier approximation.
+- **Multi-segment payload validation (AE):** malformed `segments` payloads are rejected with a clear bilingual error instead of throwing inside After Effects.
+- **Python 3.9 compatibility (installer & tools):** LF-only writes use `Path.open(..., newline='\n')`, which works on macOS system Python 3.9.
+- **真正的 In-Out 稀疏物理（AE）：** In-Out 的 Elastic 与 Bounce 曲线写入真正的 In-Out 稀疏关键帧，不再退化为 Out。
+- **重复应用幂等（AE）：** 对同一选区重复应用曲线不再累积重复关键帧或产生偏移。
+- **多段与多属性速度（AE）：** 多段与多属性写入的关键帧速度保持准确。
+- **AE 2026 预览还原（AE）：** `revertPreview()` 改用「编辑 > 撤销」（`app.executeCommand(16)`），修复 AE 2026 ExtendScript 无 `app.undo()` 导致的报错。
+- **Yoyo 终值（AE）：** Yoyo 稀疏计划与密集烘焙回退显式声明 `endValue: 0`，终点关键帧正确回到起始值。
+- **真正的 Linear 插值（AE）：** Linear 模式写入原生 `LINEAR` 关键帧，不再以 0 速度／0.1% 影响的贝塞尔近似。
+- **多段载荷校验（AE）：** 非法 `segments` 载荷返回明确的中英双语错误，不再在 AE 内部抛异常。
+- **Python 3.9 兼容（安装器与工具）：** LF 写出改用 `Path.open(..., newline='\n')`，兼容 macOS 自带 Python 3.9。
+
+### Verification
+
+- AE offline & package checks: **3,585** (15 JS suites = 3,106 + 4 Python suites = 479)
+- Installer transaction / resource / layout tests: **37/37**
+- TouchDesigner offline regressions: **77/77** (8 suites)
+- Local macOS CEP replacement check: **10/10** panel files byte-identical
+- Real After Effects host checks (macOS): **38/38** on After Effects 2026 (`26.5.4x3`)
+- Windows After Effects host validation: not claimed
+
 ## [1.3.0] - 2026-12-27
 
 ### Added
@@ -38,7 +84,7 @@
 - Real After Effects host checks (macOS): not re-run in an interactive host for this release; prior host coverage is from v1.2.1 on After Effects 2026 (`26.5x89`)
 - Windows After Effects host validation: not claimed
 
-## 1.2.1 for After Effects — 2026-11-06
+## [1.2.1] - 2026-11-06
 
 ### English
 
@@ -54,7 +100,7 @@
 - 新增 macOS／Windows 的 AE 离线安装器，内嵌载荷校验、完整备份、失败回滚与恢复；同步平台版本信息，以简短备份提示和自适应滚动布局保持操作可达，并校验 Windows ICO 目录项及完整 PNG 帧。Cavalry 与 TouchDesigner 安装器仍是后续工作。
 - 新增 1,015 项 AE 离线检查、69 项 TD 检查及安装器专项测试；macOS / AE 2026 完成 11 组原生曲线实测。Windows 原生构建与 CLI 验证不等同于 Windows AE 宿主实测。
 
-## 1.2.0 for After Effects — 2026-11-06
+## [1.2.0] - 2026-11-06
 
 ### English
 
@@ -77,7 +123,7 @@
 - TouchDesigner 保持 v1.1.0，本 AE 版本不替换其 TOX 或历史，也不包含跨宿主一键安装器。
 
 
-## 1.1.0 — 2026-10-21
+## [1.1.0] - 2026-10-21
 
 ### English
 
@@ -99,7 +145,7 @@
 - 新增双语发布文档，以及面向后续维护者的精简架构与堵点交接。
 - 69 项离线回归通过。Windows 提供同一原生 TOX，但本环境仍未进行运行实测。
 
-## 1.0.0 — 2026-10-21
+## [1.0.0] - 2026-10-21
 
 ### English
 

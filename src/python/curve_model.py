@@ -184,11 +184,23 @@ def bounce_pair(t,state):
         c=RESTITUTION_MAX
     settle=d*(1/(1-c)-.5)
     if t >= settle: return 1.0,0.0
-    if settle > 1 and t >= bounce_cutoff(c,d): return 1.0,0.0
+    if settle > 1 and t >= 1.0: return 1.0,0.0
     k=bounce_index(c,d,t)
     if k < 0: return 1.0,0.0
     ck=c**k
     offset=t/d-((1-ck)/(1-c)-.5+ck*.5)
+    if settle > 1 and k >= 1:
+        # Smooth amplitude taper: the arc that straddles t = 1 is time-compressed onto
+        # [start_k, 1] and scaled by smoothstep(frac), where frac is the share of the arc
+        # that fits before t = 1. As the slider moves, frac sweeps 0..1 continuously so
+        # arcs fade in/out instead of popping at integer end_k steps.
+        start_k=d*((1-ck)/(1-c)-.5)
+        frac=(1-start_k)/(d*ck)
+        if not frac > 0: return 1.0,0.0
+        if frac < 1:
+            taper=frac*frac*(3-2*frac)
+            local=(t-start_k)/(d*frac)-ck*.5
+            return 1+taper*(4*local*local-ck*ck),taper*8*local/(d*frac)
     return 1+4*offset*offset-ck*ck,8*offset/d
 
 

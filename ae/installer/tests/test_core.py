@@ -42,7 +42,7 @@ class InstallerCoreTests(unittest.TestCase):
 
     def test_reviewed_payload_is_valid(self):
         manifest = verify_payload(self.payload)
-        self.assertEqual(VERSION, '1.3.0')
+        self.assertEqual(VERSION, (ROOT / 'VERSION').read_text(encoding='utf-8').strip())
         self.assertEqual(manifest['version'], VERSION)
         self.assertEqual(set(manifest['files']), set(build_release.PANEL_FILES))
         self.assertEqual(len(manifest['documents']), len(build_release.GUIDE_FILES))

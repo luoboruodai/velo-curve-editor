@@ -49,7 +49,8 @@ def build_payload(destination: Path) -> dict:
             'files': files,
             'documents': documents,
         }
-        (candidate / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        with (candidate / 'manifest.json').open('w', encoding='utf-8', newline='\n') as handle:
+            handle.write(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
         verify_payload(candidate)
         if destination.exists():
             previous = Path(tempfile.mkdtemp(prefix='.velo-payload-previous-', dir=destination.parent)) / 'payload'

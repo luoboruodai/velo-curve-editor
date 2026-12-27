@@ -1,6 +1,8 @@
 var VeloAE = (function () {
-    var VERSION = "1.3.0";
+    var VERSION = "1.4.0";
     var AUX_LABEL = 14;
+    var PREVIEW_UNDO = "Velo Preview";
+    var previewActive = false;
 
     function stringify(value) {
         var i, parts, key;
@@ -194,6 +196,28 @@ var VeloAE = (function () {
 
     function setAuxLabel(prop, index) {
         try { prop.setLabelAtKey(index, AUX_LABEL); } catch (e) {}
+    }
+
+    // Collapses runs of selected keys whose interior keys all carry AUX_LABEL back into one
+    // [startTime, endTime] span, so re-applying over an already-written span replaces its auxiliary
+    // keys instead of treating every adjacent auxiliary pair as a brand new span.
+    function foldAuxSpans(prop, keys, times) {
+        var spans = [], endpoints = [], seen = {}, runStart = 0, i;
+        function addSpan(a, b) {
+            spans.push([a, b]);
+            var ka = String(Math.round(a * 1000000)), kb = String(Math.round(b * 1000000));
+            if (!seen[ka]) { seen[ka] = true; endpoints.push(a); }
+            if (!seen[kb]) { seen[kb] = true; endpoints.push(b); }
+        }
+        for (i = 1; i < keys.length; i++) {
+            if (keyLabel(prop, keys[i]) !== AUX_LABEL) {
+                addSpan(times[runStart], times[i]);
+                runStart = i;
+            }
+        }
+        if (runStart < keys.length - 1) addSpan(times[runStart], times[keys.length - 1]);
+        endpoints.sort(function (a, b) { return a - b; });
+        return { spans: spans, endpoints: endpoints };
     }
 
     function limitValue(prop, value) {
@@ -702,7 +726,8 @@ var VeloAE = (function () {
 
     function validNativeSegments(segments, hidden) {
         if (!(segments instanceof Array) || !segments.length || segments.length > 16 || !(hidden instanceof Array) || hidden.length >= segments.length) return false;
-        if (segments[0][0][0] !== 0 || segments[0][0][1] !== 0 || segments[segments.length - 1][3][0] !== 1 || segments[segments.length - 1][3][1] !== 1) return false;
+        // Validate structure before reading endpoints so malformed segment objects fail cleanly
+        // instead of throwing on segments[0][0][0].
         for (var i = 0; i < segments.length; i++) {
             var segment = segments[i];
             if (!(segment instanceof Array) || segment.length !== 4) return false;
@@ -713,6 +738,7 @@ var VeloAE = (function () {
             if (segment[0][0] >= segment[3][0]) return false;
             if (i && (Math.abs(segments[i - 1][3][0] - segment[0][0]) > 0.000000001 || Math.abs(segments[i - 1][3][1] - segment[0][1]) > 0.000000001)) return false;
         }
+        if (segments[0][0][0] !== 0 || segments[0][0][1] !== 0 || segments[segments.length - 1][3][0] !== 1 || segments[segments.length - 1][3][1] !== 1) return false;
         for (i = 0; i < hidden.length; i++) {
             var found = false;
             if (!numeric(hidden[i]) || hidden[i] <= 0 || hidden[i] >= 1) return false;
@@ -721,6 +747,21 @@ var VeloAE = (function () {
             for (j = i + 1; j < hidden.length; j++) if (Math.abs(hidden[i] - hidden[j]) <= 0.000000001) return false;
         }
         return true;
+    }
+
+    // True when any control point (handle or interior anchor) leaves the span's endpoint value range,
+    // i.e. the curve over- or undershoots in either direction. AE's single-group spatial ease is
+    // unsigned, so such spans must be shape-preserved (baked) instead of written as native ease.
+    function spanExceedsValueRange(segments, span) {
+        var low = Math.min(span.fromY, span.toY) - 0.000001;
+        var high = Math.max(span.fromY, span.toY) + 0.000001;
+        for (var s = span.first; s <= span.last; s++) {
+            var seg = segments[s];
+            for (var p = 0; p < 4; p++) {
+                if (seg[p][1] < low || seg[p][1] > high) return true;
+            }
+        }
+        return false;
     }
 
     function multiPlan(target, payload, frameDuration) {
@@ -750,10 +791,19 @@ var VeloAE = (function () {
         }
         for (i = 0; i < plan.spans.length; i++) {
             var span = plan.spans[i], first = segments[span.first], last = segments[span.last];
-            span.spatial = sharedSpatial && (first[1][1] < first[0][1] || last[3][1] < last[2][1]);
+            span.spatial = sharedSpatial && spanExceedsValueRange(segments, span);
             span.baked = span.baked || span.spatial;
-            if (!plan.anchors.length) plan.anchors.push({ point: first[0], incoming: null, outgoing: [first[1][0], first[1][1], 0, 0] });
-            else plan.anchors[plan.anchors.length - 1].outgoing = [first[1][0], first[1][1], 0, 0];
+            if (!plan.anchors.length) {
+                plan.anchors.push({
+                    point: first[0],
+                    incoming: null,
+                    outgoing: [first[1][0], first[1][1], 0, 0],
+                    time: startTime,
+                    frame: Math.round(startTime / frameDuration)
+                });
+            } else {
+                plan.anchors[plan.anchors.length - 1].outgoing = [first[1][0], first[1][1], 0, 0];
+            }
             var anchor = { point: last[3], incoming: [0, 0, last[2][0], last[2][1]], outgoing: null };
             anchor.time = startTime + duration * anchor.point[0];
             anchor.frame = Math.round(anchor.time / frameDuration);
@@ -761,8 +811,6 @@ var VeloAE = (function () {
             if (span.baked && anchor.frame - plan.anchors[plan.anchors.length - 1].frame < 2) throw new Error("保形区段少于一帧，无法在不重建隐藏锚点的情况下保留形状。");
             plan.anchors.push(anchor);
         }
-        plan.anchors[0].time = startTime;
-        plan.anchors[0].frame = Math.round(startTime / frameDuration);
         for (i = 1; i < target.keys.length - 1; i++) {
             var time = prop.keyTime(target.keys[i]), keep = false;
             for (var j = 0; j < plan.anchors.length; j++) if (Math.abs(plan.anchors[j].time - time) <= 0.0001) keep = true;
@@ -874,7 +922,7 @@ var VeloAE = (function () {
         return { created: created, removed: plan.removeTimes.length, capped: capped, baked: baked, spatial: spatial, "native": plan.spans.length - baked, anchors: plan.anchors.length };
     }
 
-    function applyBaked(target, startTime, endTime, samples, frameDuration, times) {
+    function applyBaked(target, startTime, endTime, samples, frameDuration, times, endNorm) {
         var prop = target.property;
         var startIndex = keyAt(prop, startTime);
         var endIndex = keyAt(prop, endTime);
@@ -889,6 +937,13 @@ var VeloAE = (function () {
         var steps = times ? times.length - 1 : Math.max(2, Math.ceil(duration / frameDuration));
         var capped = steps > 512;
         if (capped) steps = 512;
+        // Replace any previous Velo bake inside this span so repeated applies never stack keys.
+        var cleared = clearAuxBetween(prop, startTime, endTime);
+        if (cleared.blocked) {
+            return { created: 0, capped: false, skipped: "选区端点之间存在未选中的普通关键帧，已跳过且未删除任何关键帧 / An unselected non-auxiliary key blocks the span; skipped without deleting." };
+        }
+        startIndex = keyAt(prop, startTime);
+        endIndex = keyAt(prop, endTime);
         prop.setInterpolationTypeAtKey(startIndex, prop.keyInInterpolationType(startIndex), KeyframeInterpolationType.LINEAR);
         disableRoving(prop, startIndex);
         flattenSpatialKey(prop, startIndex, true, steps <= 1);
@@ -906,6 +961,13 @@ var VeloAE = (function () {
             target.selectTimes.push(time);
         }
         endIndex = keyAt(prop, endTime);
+        // Yoyo curves return to the start value (endNorm = 0); move the end key accordingly.
+        // Named endNorm to avoid shadowing the local `endValue` (the property's end key value).
+        var bakedEnd = numeric(endNorm) ? endNorm : 1;
+        if (Math.abs(bakedEnd - 1) > 0.000001) {
+            prop.setValueAtTime(endTime, limitValue(prop, lerp(startValue, endValue, bakedEnd)));
+            endIndex = keyAt(prop, endTime);
+        }
         prop.setInterpolationTypeAtKey(endIndex, KeyframeInterpolationType.LINEAR, prop.keyOutInterpolationType(endIndex));
         disableRoving(prop, endIndex);
         flattenSpatialKey(prop, endIndex, steps <= 1, true);
@@ -916,10 +978,12 @@ var VeloAE = (function () {
         return { created: steps - 1, capped: capped };
     }
 
-    function validSamples(samples) {
+    function validSamples(samples, endValue) {
         if (!(samples instanceof Array) || samples.length < 2 || samples.length > 4097) return false;
+        if (endValue !== undefined && !numeric(endValue)) return false;
+        var expectedEnd = numeric(endValue) ? endValue : 1;
         for (var i = 0; i < samples.length; i++) if (!numeric(samples[i])) return false;
-        return Math.abs(samples[0]) < 0.000001 && Math.abs(samples[samples.length - 1] - 1) < 0.000001;
+        return Math.abs(samples[0]) < 0.000001 && Math.abs(samples[samples.length - 1] - expectedEnd) < 0.000001;
     }
 
     function validTimes(times, samples) {
@@ -935,16 +999,25 @@ var VeloAE = (function () {
         return points[0] >= 0 && points[0] <= 1 && points[2] >= 0 && points[2] <= 1;
     }
 
-    function apply(payload) {
+    function apply(payload, preview) {
         var began = false;
+        if (!preview) previewActive = false;
         try {
             if (!payload || !/^(bezier|elastic|bounce)$/.test(payload.mode)) return fail("无效的曲线模式。");
-            if (!validSamples(payload.samples)) return fail("曲线采样无效；请重置曲线后重试。");
+            if (!validSamples(payload.samples, payload.endValue)) return fail("曲线采样无效；请重置曲线后重试。");
             var nativeMulti = payload.mode === "bezier" && payload.segments !== undefined;
             var nativeBezier = payload.mode === "bezier" && payload.points !== undefined && !nativeMulti;
             if (nativeMulti && !validNativeSegments(payload.segments, payload.hiddenAnchors || [])) return fail("多段 Bezier 锚点或手柄无效。");
             if (nativeBezier && !validPoints(payload.points)) return fail("Bezier 手柄超出 AE 原生缓动范围。");
             if (payload.times !== undefined && (nativeMulti || nativeBezier || !validTimes(payload.times, payload.samples))) return fail("多段曲线时间采样无效。");
+            // Single-segment Bezier on array properties (Position/Scale/Anchor/Color) also writes native
+            // keys through the multi-segment planner instead of dense baking.
+            var singlePayload = nativeBezier ? {
+                mode: payload.mode,
+                samples: payload.samples,
+                segments: [[[0, 0], [payload.points[0], payload.points[1]], [payload.points[2], payload.points[3]], [1, 1]]],
+                hiddenAnchors: []
+            } : null;
             var selection = collectTargets();
             if (!selection.targets.length) {
                 return fail(selection.skipped.length
@@ -955,35 +1028,42 @@ var VeloAE = (function () {
                 });
             }
             var skipped = selection.skipped.slice(0);
-            var plans = [], writeErrors = 0, lastError = "";
-            if (nativeMulti) {
-                for (var p = 0; p < selection.targets.length; p++) {
-                    try {
-                        plans.push(multiPlan(selection.targets[p], payload, selection.comp.frameDuration));
-                    } catch (planError) {
-                        plans.push(null);
-                        writeErrors++;
-                        lastError = String(planError);
-                        skipped.push({ property: selection.targets[p].name, reason: "多段曲线规划失败，已跳过：" + planError + " / Multi-segment planning failed; skipped: " + planError });
-                    }
+            var plans = [], planPayloads = [], writeErrors = 0, lastError = "", anyMulti = false, p;
+            for (p = 0; p < selection.targets.length; p++) {
+                if (!nativeMulti && !(nativeBezier && selection.targets[p].kind !== "scalar")) {
+                    plans.push(null);
+                    planPayloads.push(null);
+                    continue;
                 }
-                if (writeErrors === selection.targets.length) {
-                    return fail("写入失败：" + lastError + "。请在 AE 中检查状态，必要时执行一次撤销。 / Apply failed: " + lastError, {
-                        skipped: skipped,
-                        warnings: selection.warnings,
-                        line: 0
-                    });
+                anyMulti = true;
+                var planPayload = nativeMulti ? payload : singlePayload;
+                try {
+                    plans.push(multiPlan(selection.targets[p], planPayload, selection.comp.frameDuration));
+                    planPayloads.push(planPayload);
+                } catch (planError) {
+                    plans.push(null);
+                    planPayloads.push(null);
+                    writeErrors++;
+                    lastError = String(planError);
+                    skipped.push({ property: selection.targets[p].name, reason: "多段曲线规划失败，已跳过：" + planError + " / Multi-segment planning failed; skipped: " + planError });
                 }
             }
-            app.beginUndoGroup("Velo AE — Apply " + payload.mode);
+            if (anyMulti && writeErrors === selection.targets.length) {
+                return fail("写入失败：" + lastError + "。请在 AE 中检查状态，必要时执行一次撤销。 / Apply failed: " + lastError, {
+                    skipped: skipped,
+                    warnings: selection.warnings,
+                    line: 0
+                });
+            }
+            app.beginUndoGroup(preview ? PREVIEW_UNDO : "Velo AE — Apply " + payload.mode);
             began = true;
             var nativeSegments = 0, bakedSegments = 0, createdKeys = 0, removedKeys = 0, cappedSegments = 0, preservedSegments = 0, nativeAnchors = 0, appliedProperties = 0, methods = [];
             for (var i = 0; i < selection.targets.length; i++) {
                 var target = selection.targets[i];
-                if (nativeMulti && !plans[i]) continue;
+                if (planPayloads[i] && !plans[i]) continue;
                 try {
-                    if (nativeMulti) {
-                        var multi = applyMulti(plans[i], payload, selection.comp.frameDuration);
+                    if (plans[i]) {
+                        var multi = applyMulti(plans[i], planPayloads[i], selection.comp.frameDuration);
                         nativeSegments += multi["native"];
                         bakedSegments += multi.baked;
                         preservedSegments += multi.baked;
@@ -996,15 +1076,18 @@ var VeloAE = (function () {
                         continue;
                     }
                     var nativeCount = 0, bakedCount = 0;
-                    for (var j = 0; j < target.keys.length - 1; j++) {
-                        var startTime = target.property.keyTime(target.keys[j]);
-                        var endTime = target.property.keyTime(target.keys[j + 1]);
-                        if (nativeBezier && target.kind === "scalar") {
-                            applyNative(target, startTime, endTime, payload.points);
+                    if (nativeBezier && target.kind === "scalar") {
+                        for (var j = 0; j < target.keys.length - 1; j++) {
+                            applyNative(target, target.property.keyTime(target.keys[j]), target.property.keyTime(target.keys[j + 1]), payload.points);
                             nativeSegments++;
                             nativeCount++;
-                        } else {
-                            var baked = applyBaked(target, startTime, endTime, payload.samples, selection.comp.frameDuration, payload.times);
+                        }
+                    } else {
+                        var keyTimes = [];
+                        for (var m = 0; m < target.keys.length; m++) keyTimes.push(target.property.keyTime(target.keys[m]));
+                        var folded = foldAuxSpans(target.property, target.keys, keyTimes);
+                        for (var s = 0; s < folded.spans.length; s++) {
+                            var baked = applyBaked(target, folded.spans[s][0], folded.spans[s][1], payload.samples, selection.comp.frameDuration, payload.times, payload.endValue);
                             if (baked.skipped) {
                                 skipped.push({ property: target.name, reason: baked.skipped });
                                 continue;
@@ -1037,6 +1120,7 @@ var VeloAE = (function () {
                     segmentCount: 0
                 });
             }
+            if (preview && nativeSegments + bakedSegments > 0) previewActive = true;
             return ok({
                 engine: "VeloAE/" + VERSION,
                 comp: selection.comp.name,
@@ -1079,6 +1163,10 @@ var VeloAE = (function () {
         for (var i = 0; i < selected.length; i++) {
             var raw = selected[i];
             if (!(raw instanceof Property) || !raw.selectedKeys || !raw.selectedKeys.length) continue;
+            if (isLayerLocked(raw)) {
+                skipped.push({ property: raw.name, reason: "图层已锁定，已跳过写入；请先解锁图层 / Layer is locked; skipped. Unlock the layer first." });
+                continue;
+            }
             var prop = wrapProperty(raw);
             var indices = sortedSelectedKeys(prop);
             if (!indices.length) continue;
@@ -1176,6 +1264,7 @@ var VeloAE = (function () {
 
     function easeCopyPaste(payload) {
         var began = false;
+        previewActive = false;
         try {
             var validation = { reason: "" };
             if (!payload || !/^(ease|value)$/.test(payload.kind)) return fail("EaseCopy 缓冲区为空或数据无效。");
@@ -1227,6 +1316,7 @@ var VeloAE = (function () {
                         changed++;
                     }
                     for (v = 0; v < targets.length; v++) {
+                        if (protectedKeys[targets[v].index]) continue;
                         unlockTemporal(prop, targets[v].index);
                         prop.setTemporalEaseAtKey(targets[v].index, originalEases[v].inEase, originalEases[v].outEase);
                     }
@@ -1279,6 +1369,7 @@ var VeloAE = (function () {
 
     function clearBaked() {
         var began = false;
+        previewActive = false;
         try {
             var comp = activeComp();
             var selected = comp.selectedProperties;
@@ -1287,6 +1378,10 @@ var VeloAE = (function () {
             for (i = 0; i < selected.length; i++) {
                 var raw = selected[i];
                 if (!(raw instanceof Property) || !raw.selectedKeys || raw.selectedKeys.length < 2) continue;
+                if (isLayerLocked(raw)) {
+                    skipped.push({ property: raw.name, reason: "图层已锁定，已跳过写入；请先解锁图层 / Layer is locked; skipped. Unlock the layer first." });
+                    continue;
+                }
                 var prop = wrapProperty(raw);
                 var keys = sortedSelectedKeys(prop);
                 if (keys.length < 2) continue;
@@ -1354,6 +1449,7 @@ var VeloAE = (function () {
             if (!validHandlePair(key.hl) || !validHandlePair(key.hr)) return "物理关键帧手柄无效 / Physics key #" + i + " handles must be finite [dx, dy] pairs.";
             previous = key.t;
         }
+        if (plan.endValue !== undefined && !numeric(plan.endValue)) return "物理曲线终值无效 / Physics plan endValue must be finite.";
         return null;
     }
 
@@ -1389,7 +1485,8 @@ var VeloAE = (function () {
             if (hasActiveExpression(raw)) {
                 warnings.push({ property: prop.name, code: "expressionEnabled", reason: "该属性已启用表达式，写入的关键帧可能被表达式结果覆盖 / Expression is enabled on this property; written keyframes may be overridden by the expression." });
             }
-            targets.push({ property: prop, raw: raw, keys: keys, times: times, kind: kind, name: prop.name, selectTimes: times.slice(0) });
+            var folded = foldAuxSpans(prop, keys, times);
+            targets.push({ property: prop, raw: raw, keys: keys, times: folded.endpoints, spans: folded.spans, kind: kind, name: prop.name, selectTimes: folded.endpoints.slice(0) });
         }
         return { comp: comp, targets: targets, skipped: skipped, warnings: warnings };
     }
@@ -1408,8 +1505,10 @@ var VeloAE = (function () {
         return { removed: removed, blocked: false };
     }
 
-    function physicsEases(prop, v0, v1, t0, t1, dvNorm, segSec, easeCount, slopePerSec, influence, unit) {
-        var dimensions = typeof v0 === "number" ? 1 : v0.length, out = [], i, delta;
+    // va/vb are the WHOLE-SPAN endpoint values: plan handles are expressed in fractions of the whole-span
+    // value change, so using a sub-segment delta here would rescale every key after the first one.
+    function physicsEases(prop, va, vb, dvNorm, segSec, easeCount, slopePerSec, influence, unit) {
+        var dimensions = typeof va === "number" ? 1 : va.length, out = [], i, delta;
         if (isOri(prop)) {
             // Orientation speed is unitless (1 = pace of a linear segment over its normalized value change).
             var pace = Math.abs(dvNorm) > 0.000001 ? segSec / Math.abs(dvNorm) : 0;
@@ -1417,27 +1516,33 @@ var VeloAE = (function () {
         }
         if (easeCount < 1 || easeCount > dimensions) throw new Error("AE 返回的缓动组数与数值维度不兼容。");
         if (dimensions > 1 && easeCount === 1) {
-            return [new KeyframeEase(Math.abs(slopePerSec) * unifiedDelta(prop, t0, t1, v0, v1, dvNorm) * unit, influence)];
+            // Unified single-group ease (spatial Position, Color): whole-span chord magnitude.
+            return [new KeyframeEase(Math.abs(slopePerSec) * dist(va, vb) * unit, influence)];
         }
         for (i = 0; i < dimensions; i++) {
-            delta = (typeof v0 === "number" ? v1 - v0 : v1[i] - v0[i]) * unit;
+            delta = (typeof va === "number" ? vb - va : vb[i] - va[i]) * unit;
             out.push(new KeyframeEase(slopePerSec * delta, influence));
         }
         return out;
     }
 
-    function applyPhysicsSpan(target, ta, tb, plan, dtFrames, fps) {
+    // planFrames is the plan's own frame base (key.t range); spanFrames is this span's real length in
+    // comp frames. Keeping them separate makes speeds and influences independent of a stale dtFrames.
+    function applyPhysicsSpan(target, ta, tb, plan, planFrames, spanFrames, fps) {
         var prop = target.property;
         var spanSec = tb - ta;
         if (!(spanSec > 0)) return { skipped: "区段时间范围无效 / Invalid segment time range." };
-        var frameScale = spanSec * fps / dtFrames;
+        if (!(planFrames > 0) || !(spanFrames > 0)) return { skipped: "区段帧长无效 / Invalid segment frame span." };
+        var frameScale = spanFrames / planFrames;
         var nodes = [{ t: 0, v: 0, hl: null, hr: plan.start, aux: false }];
-        var i, key, minGap = dtFrames;
+        var i, key, minGap = planFrames;
         for (i = 0; i < plan.keys.length; i++) {
             key = plan.keys[i];
             nodes.push({ t: key.t, v: key.v, hl: key.hl, hr: key.hr, aux: true });
         }
-        nodes.push({ t: dtFrames, v: 1, hl: plan.end, hr: null, aux: false });
+        // Yoyo plans carry endValue = 0 (return to start); everything else ends at the target value (1).
+        var planEndValue = numeric(plan.endValue) ? plan.endValue : 1;
+        nodes.push({ t: planFrames, v: planEndValue, hl: plan.end, hr: null, aux: false });
         for (i = 0; i < nodes.length - 1; i++) minGap = Math.min(minGap, nodes[i + 1].t - nodes[i].t);
         if (minGap * frameScale / fps < 0.0002) return { skipped: "区段过短，无法容纳物理关键帧 / Segment is too short to hold physics keys." };
 
@@ -1448,59 +1553,77 @@ var VeloAE = (function () {
 
         var ka = keyAt(prop, ta), kb = keyAt(prop, tb);
         var va = prop.keyValue(ka), vb = prop.keyValue(kb);
-        var nodeTimes = [], nodeKeys = [], created = 0, time, index;
+        var nodeKeys = [], created = 0, time, index;
         for (i = 0; i < nodes.length; i++) {
-            time = i === 0 ? ta : (i === nodes.length - 1 ? tb : ta + nodes[i].t / dtFrames * spanSec);
+            time = i === 0 ? ta : (i === nodes.length - 1 ? tb : ta + nodes[i].t / planFrames * spanSec);
             if (nodes[i].aux) {
                 prop.setValueAtTime(time, limitValue(prop, lerp(va, vb, nodes[i].v)));
-                index = keyAt(prop, time);
-                setAuxLabel(prop, index);
                 target.selectTimes.push(time);
                 created++;
-            } else {
-                index = keyAt(prop, time);
+            } else if (i === nodes.length - 1 && Math.abs(planEndValue - 1) > 0.000001) {
+                // Yoyo: move the span's end key back to the start value inside the same undo group.
+                prop.setValueAtTime(time, limitValue(prop, lerp(va, vb, planEndValue)));
             }
-            nodeTimes.push(time);
-            nodeKeys.push(index);
+            nodeKeys.push(keyAt(prop, time));
         }
         for (i = 0; i < nodeKeys.length; i++) {
             flattenSpatialKey(prop, nodeKeys[i], i === 0, i === nodeKeys.length - 1);
         }
         var unit = speedUnit(prop);
+        // A linear wheel plan (0 interior keys) must write true LINEAR interpolation, not a
+        // zero-speed 0.1%-influence Bezier approximation; AE also rejects ease writes on LINEAR sides.
+        var linearPlan = plan.linear === true || plan.mode === "linear";
         for (i = 0; i < nodes.length; i++) {
             index = nodeKeys[i];
             var inEases = prop.keyInTemporalEase(index), outEases = prop.keyOutTemporalEase(index);
             var nextIn = inEases, nextOut = outEases;
             var inType = prop.keyInInterpolationType(index), outType = prop.keyOutInterpolationType(index);
             var segFrames, ax, influence, slope;
+            if (linearPlan) {
+                unlockTemporal(prop, index);
+                disableRoving(prop, index);
+                prop.setInterpolationTypeAtKey(
+                    index,
+                    i > 0 ? KeyframeInterpolationType.LINEAR : inType,
+                    i < nodes.length - 1 ? KeyframeInterpolationType.LINEAR : outType
+                );
+                if (nodes[i].aux) setAuxLabel(prop, index);
+                continue;
+            }
             if (i > 0) {
                 segFrames = (nodes[i].t - nodes[i - 1].t) * frameScale;
-                ax = Math.max(Math.abs(nodes[i].hl[0]), 0.001 * segFrames);
+                ax = Math.max(Math.abs(nodes[i].hl[0]) * frameScale, 0.001 * segFrames);
                 influence = clamp(ax / segFrames * 100, 0.1, 100);
-                // Incoming handles have negative dx: tangent slope arriving at the key is dy / (-ax).
+                // Incoming handles have negative dx: tangent slope arriving at the key is dy / (-ax),
+                // in normalized value per comp second because ax and segFrames are both in comp frames.
                 slope = nodes[i].hl[1] / (-ax) * fps;
-                nextIn = physicsEases(prop, prop.keyValue(nodeKeys[i - 1]), prop.keyValue(index), nodeTimes[i - 1], nodeTimes[i], nodes[i].v - nodes[i - 1].v, segFrames / fps, inEases.length, slope, influence, unit);
+                nextIn = physicsEases(prop, va, vb, nodes[i].v - nodes[i - 1].v, segFrames / fps, inEases.length, slope, influence, unit);
                 inType = KeyframeInterpolationType.BEZIER;
             }
             if (i < nodes.length - 1) {
                 segFrames = (nodes[i + 1].t - nodes[i].t) * frameScale;
-                ax = Math.max(Math.abs(nodes[i].hr[0]), 0.001 * segFrames);
+                ax = Math.max(Math.abs(nodes[i].hr[0]) * frameScale, 0.001 * segFrames);
                 influence = clamp(ax / segFrames * 100, 0.1, 100);
                 slope = nodes[i].hr[1] / ax * fps;
-                nextOut = physicsEases(prop, prop.keyValue(index), prop.keyValue(nodeKeys[i + 1]), nodeTimes[i], nodeTimes[i + 1], nodes[i + 1].v - nodes[i].v, segFrames / fps, outEases.length, slope, influence, unit);
+                nextOut = physicsEases(prop, va, vb, nodes[i + 1].v - nodes[i].v, segFrames / fps, outEases.length, slope, influence, unit);
                 outType = KeyframeInterpolationType.BEZIER;
             }
             unlockTemporal(prop, index);
             disableRoving(prop, index);
             prop.setInterpolationTypeAtKey(index, inType, outType);
             prop.setTemporalEaseAtKey(index, nextIn, nextOut);
+            // Aux keys stay selected so a follow-up baked/multi apply still sees a contiguous selection;
+            // foldAuxSpans() is what keeps repeat applies from treating aux pairs as new spans.
             if (nodes[i].aux) setAuxLabel(prop, index);
         }
+        target.selectTimes.push(ta);
+        target.selectTimes.push(tb);
         return { created: created, removed: cleared.removed };
     }
 
-    function applyPhysics(payload) {
+    function applyPhysics(payload, preview) {
         var began = false;
+        if (!preview) previewActive = false;
         try {
             var invalid = validPhysicsPayload(payload);
             if (invalid) return fail(invalid);
@@ -1516,16 +1639,18 @@ var VeloAE = (function () {
             var frameDuration = selection.comp.frameDuration;
             if (!(frameDuration > 0)) return fail("合成帧速率无效 / Invalid composition frame duration.");
             var fps = 1 / frameDuration;
+            var planFrames = payload.dtFrames;
             var skipped = selection.skipped.slice(0);
             var createdKeys = 0, removedKeys = 0, propertyCount = 0, segmentCount = 0, writeErrors = 0, lastError = "";
-            app.beginUndoGroup("Velo AE — Apply Physics");
+            app.beginUndoGroup(preview ? PREVIEW_UNDO : "Velo AE — Apply Physics");
             began = true;
             for (var i = 0; i < selection.targets.length; i++) {
                 var target = selection.targets[i];
                 var done = 0;
                 try {
-                    for (var j = 0; j < target.times.length - 1; j++) {
-                        var result = applyPhysicsSpan(target, target.times[j], target.times[j + 1], payload.plan, payload.dtFrames, fps);
+                    for (var j = 0; j < target.spans.length; j++) {
+                        var ta = target.spans[j][0], tb = target.spans[j][1];
+                        var result = applyPhysicsSpan(target, ta, tb, payload.plan, planFrames, (tb - ta) * fps, fps);
                         if (result.skipped) {
                             skipped.push({ property: target.name, reason: result.skipped });
                             continue;
@@ -1554,6 +1679,7 @@ var VeloAE = (function () {
                     line: 0
                 });
             }
+            if (preview && segmentCount > 0) previewActive = true;
             return ok({
                 engine: "VeloAE/" + VERSION,
                 comp: selection.comp.name,
@@ -1571,12 +1697,46 @@ var VeloAE = (function () {
         }
     }
 
+    // Live-preview entry point: accepts the same payload as apply() (mode/samples/segments/points) or
+    // applyPhysics() ({ plan, dtFrames }), either as an object literal or a JSON string. Everything is
+    // wrapped in a single "Velo Preview" undo group so revertPreview() can undo it in one step.
+    function applyPreview(payloadJson) {
+        try {
+            var payload = typeof payloadJson === "string" ? parseJson(payloadJson) : payloadJson;
+            if (!payload || typeof payload !== "object") return fail("预览参数无效 / Invalid preview payload.");
+            if (payload.plan !== undefined || payload.dtFrames !== undefined) return applyPhysics(payload, true);
+            return apply(payload, true);
+        } catch (error) {
+            return fail("预览写入失败：" + error + " / Preview failed: " + error, { line: error.line || 0 });
+        }
+    }
+
+    function revertPreview() {
+        try {
+            if (!previewActive) return ok({ reverted: false });
+            // After Effects ExtendScript has no app.undo(); command 16 is Edit > Undo.
+            if (typeof app.executeCommand === "function") {
+                app.executeCommand(16);
+            } else if (typeof app.undo === "function") {
+                app.undo();
+            } else {
+                return fail("当前宿主不支持脚本撤销 / Undo is unavailable in this host.", { reverted: false });
+            }
+            previewActive = false;
+            return ok({ reverted: true });
+        } catch (error) {
+            return fail("撤销预览失败：" + error + " / Revert preview failed: " + error, { reverted: false, line: error.line || 0 });
+        }
+    }
+
     return {
         ping: ping,
         inspect: inspect,
         readCurve: readCurve,
         apply: apply,
         applyPhysics: applyPhysics,
+        applyPreview: applyPreview,
+        revertPreview: revertPreview,
         clearBaked: clearBaked,
         exportPresetFile: exportPresetFile,
         easeCopyCopy: easeCopyCopy,

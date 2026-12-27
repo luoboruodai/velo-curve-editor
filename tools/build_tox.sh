@@ -4,6 +4,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+TD_APP_BIN="${TD_APP_BIN:-/Applications/TouchDesigner.app/Contents/MacOS}"
+
 python3 - <<'PY'
 from pathlib import Path
 
@@ -47,23 +49,57 @@ if [ "${1:-}" = "--sync-only" ]; then
     exit 0
 fi
 
+for tool in toecollapse toeexpand; do
+    if [ ! -x "$TD_APP_BIN/$tool" ]; then
+        echo "$tool not found at $TD_APP_BIN/$tool (set TD_APP_BIN to override)" >&2
+        exit 1
+    fi
+done
+
+TOX_PATH="src/curve_editor.tox"
+BACKUP_PATH="private/verification/previous_build.tox"
+
 mkdir -p dist private/verification
-if [ -f src/curve_editor.tox ]; then
-    mv -f src/curve_editor.tox private/verification/previous_build.tox
+restore_backup=0
+restore_on_failure() {
+    status=$?
+    if [ "$status" -ne 0 ] && [ "$restore_backup" -eq 1 ]; then
+        cp -f "$BACKUP_PATH" "$TOX_PATH"
+        echo "restored $TOX_PATH from $BACKUP_PATH after failure (exit $status)" >&2
+    fi
+}
+trap restore_on_failure EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+if [ -f "$TOX_PATH" ]; then
+    cp -f "$TOX_PATH" "$BACKUP_PATH"
+    rm -f "$TOX_PATH"
+    restore_backup=1
 fi
 
 set +e
 (
     cd src
-    "/Applications/TouchDesigner.app/Contents/MacOS/toecollapse" curve_editor.tox
+    "$TD_APP_BIN/toecollapse" curve_editor.tox
 )
 status=$?
 set -e
-if [ ! -f src/curve_editor.tox ]; then
-    echo "toecollapse did not create src/curve_editor.tox (exit $status)" >&2
+if [ "$status" -ne 0 ] || [ ! -f "$TOX_PATH" ]; then
+    echo "toecollapse did not create $TOX_PATH (exit $status)" >&2
     exit 1
 fi
+restore_backup=0
+trap - EXIT INT TERM
 
-cp src/curve_editor.tox dist/Velo.tox
-"/Applications/TouchDesigner.app/Contents/MacOS/toeexpand" -b dist/Velo.tox || true
-shasum -a 256 dist/Velo.tox
+cp "$TOX_PATH" dist/Velo.tox
+"$TD_APP_BIN/toeexpand" -b dist/Velo.tox
+cp dist/Velo.tox dist/Velo_Demo.tox
+
+velo_hash="$(shasum -a 256 dist/Velo.tox | awk '{print $1}')"
+demo_hash="$(shasum -a 256 dist/Velo_Demo.tox | awk '{print $1}')"
+if [ "$velo_hash" != "$demo_hash" ]; then
+    echo "dist/Velo.tox and dist/Velo_Demo.tox differ: $velo_hash != $demo_hash" >&2
+    exit 1
+fi
+shasum -a 256 dist/Velo.tox dist/Velo_Demo.tox

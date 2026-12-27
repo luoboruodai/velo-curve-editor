@@ -12,7 +12,7 @@ import uuid
 import xml.etree.ElementTree as ET
 
 BUNDLE_ID = 'com.velo.curveeditor'
-VERSION = '1.3.0'
+VERSION = '1.4.0'
 BACKUP_DIR = 'Velo-backup'
 
 ProgressCallback = Callable[[int], None]
@@ -153,7 +153,8 @@ def replace_panel(candidate: Path, root: Path, backup: bool) -> Path | None:
             backup_dir.mkdir(parents=True, exist_ok=False)
             manifest = backup_manifest(target)
             os.replace(target, backup_dir / BUNDLE_ID)
-            (backup_dir / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+            with (backup_dir / 'manifest.json').open('w', encoding='utf-8', newline='\n') as handle:
+                handle.write(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
             previous = backup_dir / BUNDLE_ID
         else:
             previous = target.parent / f'.{BUNDLE_ID}.previous-{uuid.uuid4().hex}'

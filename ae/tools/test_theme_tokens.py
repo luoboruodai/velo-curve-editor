@@ -84,7 +84,11 @@ for selector in ('.settings-tab.active:hover', '.switch input:checked:hover + .s
     check('background: var(--btn-active-hover-bg)' in declarations(selector), f'themed hover: {selector}')
 focus = declarations('button:focus-visible, .preset-item:focus-visible, select:focus-visible, input:focus-visible')
 check('border-color: var(--btn-active-bg)' in focus and 'box-shadow: 0 0 0 1px var(--btn-active-bg)' in focus, 'control focus follows the active accent')
-check('box-shadow: 0 0 0 1px var(--btn-active-bg)' in declarations('.switch input:focus-visible + .switch-track'), 'switch focus follows the active accent')
+switch_focus = declarations('.switch input:focus-visible + .switch-track')
+check(
+    'box-shadow: 0 0 0 2px var(--modal-bg), 0 0 0 4px var(--btn-active-bg)' in switch_focus,
+    'switch focus uses a 2-layer ring: 2px --modal-bg separation plus 4px --btn-active-bg accent',
+)
 check('--surface-tabs: #303030' in root_rule and 'background: var(--surface-tabs)' in declarations('.settings-tabs'), 'tab surface remains neutral (#303030 token)')
 check('--surface-fieldset: #353535' in root_rule and 'background: var(--surface-fieldset)' in declarations('fieldset'), 'settings groups remain neutral (#353535 token)')
 check('--surface-footer: #383838' in root_rule and 'background: var(--surface-footer)' in declarations('.settings-footer'), 'settings footer remains neutral (#383838 token)')
@@ -124,9 +128,25 @@ for name, value in (('--radius-sm', '4px'), ('--radius-md', '6px'), ('--radius-l
     check(f'{name}: {value}' in root_rule, f'radius scale token: {name}: {value}')
 for token in ('--shadow-sm', '--shadow-md', '--shadow-lg'):
     check(f'{token}:' in root_rule, f'elevation shadow token: {token}')
-for name, value in (('--dur-fast', '120ms'), ('--dur-base', '180ms'), ('--ease-out', 'cubic-bezier(0.2, 0, 0, 1)'), ('--ease-spring', 'cubic-bezier(0.34, 1.56, 0.64, 1)')):
+for name, value in (
+    ('--dur-fast', '120ms'),
+    ('--dur-base', '180ms'),
+    ('--ease-out', 'cubic-bezier(0.2, 0, 0, 1)'),
+    ('--ease-out-strong', 'cubic-bezier(0.22, 1, 0.36, 1)'),
+    ('--ease-in', 'cubic-bezier(0.42, 0, 1, 1)'),
+    ('--ease-menu', 'cubic-bezier(0.2, 1.45, 0.35, 1)'),
+    ('--ease-overshoot', 'cubic-bezier(0.34, 1.56, 0.64, 1)'),
+):
     check(f'{name}: {value}' in root_rule, f'motion token: {name}: {value}')
-for token in ('--danger-color', '--warning-color', '--success-color', '--text-on-accent', '--accent-faint', '--handle-color'):
+check('--ease-spring' not in css, 'renamed --ease-spring token leaves no stale references')
+overlay_selector = re.compile(r'(?:\.status-toast|\.toast-[\w-]+|\.modal-backdrop|#settingsModal|\.settings-panel|\.color-picker-[\w-]+|\.multi-point-[\w-]+)')
+overshoot_overlays = [
+    selector.strip()
+    for selector, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css)
+    if 'var(--ease-overshoot)' in body and overlay_selector.search(selector)
+]
+check(not overshoot_overlays, f'toasts and dialogs never use --ease-overshoot (long-travel bounce artifact): {overshoot_overlays}')
+for token in ('--danger-color', '--danger-hover-color', '--warning-color', '--success-color', '--text-on-accent', '--accent-faint', '--handle-color'):
     check(f'{token}:' in root_rule, f'semantic theme token: {token}')
 for token in ('--accent-faint', '--text-on-accent', '--handle-color'):
     check(f"'{token}'" in theme, f'theme.js writes derived token: {token}')
@@ -139,11 +159,29 @@ for target in ('output', 'input[type="number"]', '#statusText', '#easeCopyCount'
     check(target in tabular_selectors, f'tabular-nums covers {target}')
 check('min-width: 4.5ch' in declarations('.slider-only output'), 'physics value readouts reserve stable digit width')
 
-# Reduced motion guards (tips 025, 027)
+# Reduced motion guards (tips 025, 027): stop motion but keep 150ms opacity/color fades so state changes never hard-flash
+REDUCED_MOTION_FADE = (
+    'animation: none !important',
+    'transform: none !important',
+    'transition-property: opacity, background-color, border-color, color !important',
+    'transition-duration: 150ms !important',
+)
 project_reduce = declarations('.reduce-motion *, .reduce-motion *::before, .reduce-motion *::after')
-check('animation: none !important' in project_reduce and 'transition: none !important' in project_reduce, 'project reduce-motion disables animations and transitions')
-system_reduce = re.search(r'@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*\*,\s*\*::before,\s*\*::after\s*\{([^}]*)\}', css)
-check(system_reduce is not None and 'animation: none !important' in system_reduce.group(1) and 'transition: none !important' in system_reduce.group(1), 'system prefers-reduced-motion disables animations and transitions')
+check(
+    all(rule in project_reduce for rule in REDUCED_MOTION_FADE) and 'transition: none !important' not in project_reduce,
+    'project reduce-motion stops animations and transforms while keeping 150ms opacity/color fades',
+)
+reduce_media_blocks = re.findall(r'@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)\s*\{((?:[^{}]|\{[^{}]*\})*)\}', css)
+system_block = next((block for block in reduce_media_blocks if '*::after' in block), '')
+system_reduce = re.search(r'\*,\s*\*::before,\s*\*::after\s*\{([^}]*)\}', system_block)
+check(
+    system_reduce is not None
+    and all(rule in system_reduce.group(1) for rule in REDUCED_MOTION_FADE)
+    and 'transition: none !important' not in system_reduce.group(1),
+    'system prefers-reduced-motion stops animations and transforms while keeping 150ms opacity/color fades',
+)
+check('animation: none' in declarations('.reduce-motion .health-dot'), 'project reduce-motion stops the health-dot breathing animation')
+check(re.search(r'\.health-dot\s*\{[^}]*animation:\s*none\s*!important', system_block) is not None, 'system prefers-reduced-motion stops the health-dot breathing animation')
 
 # Overlay safety (tip 026)
 menu = declarations('.context-menu')
@@ -169,7 +207,56 @@ check('scrollbar-width: thin' in declarations('.preset-list, .settings-content, 
 # De-crowding & choice controls (tips 020, 033)
 check('border: 0' in declarations('fieldset'), 'settings fieldsets use surface tint instead of box-in-box border')
 check('.easecopy-actions button:not(:disabled):hover' in css and '.action-btn:not(:disabled):hover' in css, 'disabled buttons do not show interactive hover state')
-check('background: var(--danger-color)' in declarations('.anchor-context-menu .danger-item:not(:disabled):hover, .context-menu .danger-item:not(:disabled):hover'), 'destructive context menu item turns clearly red on hover')
+danger_hover = declarations('.anchor-context-menu .danger-item:not(:disabled):hover, .context-menu .danger-item:not(:disabled):hover')
+check(
+    'background: var(--danger-soft)' in danger_hover
+    and 'color: var(--danger-hover-color)' in danger_hover
+    and 'background: var(--danger-color)' not in danger_hover,
+    'destructive context menu item hovers with a --danger-soft tint and --danger-hover-color text instead of a solid fill',
+)
+check('--danger-soft: rgba(255, 107, 100, 0.14)' in root_rule, 'danger tint token: --danger-soft: rgba(255, 107, 100, 0.14)')
+check('--danger-hover-color: #ffa8a2' in root_rule, 'danger hover text token: --danger-hover-color: #ffa8a2')
+
+
+def _srgb_channel(value):
+    channel = value / 255.0
+    return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+
+
+def _relative_luminance(hex_color):
+    digits = hex_color.lstrip('#')
+    red, green, blue = (int(digits[index:index + 2], 16) for index in (0, 2, 4))
+    return 0.2126 * _srgb_channel(red) + 0.7152 * _srgb_channel(green) + 0.0722 * _srgb_channel(blue)
+
+
+def _contrast_ratio(foreground, background):
+    lum_a, lum_b = _relative_luminance(foreground), _relative_luminance(background)
+    return (max(lum_a, lum_b) + 0.05) / (min(lum_a, lum_b) + 0.05)
+
+
+def _root_hex(token):
+    match = re.search(rf'{re.escape(token)}:\s*(#[0-9a-fA-F]{{6}})\b', root_rule)
+    assert match, f'missing 6-digit hex token: {token}'
+    return match.group(1)
+
+
+danger_hex = _root_hex('--danger-color')
+danger_hover_hex = _root_hex('--danger-hover-color')
+
+
+def _composite(fg_hex, alpha, bg_hex):
+    fg = tuple(int(fg_hex.lstrip('#')[i:i + 2], 16) for i in (0, 2, 4))
+    bg = tuple(int(bg_hex.lstrip('#')[i:i + 2], 16) for i in (0, 2, 4))
+    return '#' + ''.join(f'{round(alpha * f + (1 - alpha) * b):02x}' for f, b in zip(fg, bg))
+
+
+for surface_token in ('--modal-bg', '--surface-tabs'):
+    surface_hex = _root_hex(surface_token)
+    ratio = _contrast_ratio(danger_hex, surface_hex)
+    check(ratio >= 4.5, f'WCAG AA contrast: --danger-color ({danger_hex}) on {surface_token} ({surface_hex}) is {ratio:.2f}:1 (>= 4.5:1)')
+    tinted = _composite('#ff6b64', 0.14, surface_hex)
+    hover_ratio = _contrast_ratio(danger_hover_hex, tinted)
+    check(hover_ratio >= 4.5, f'WCAG AA hover contrast: --danger-hover-color ({danger_hover_hex}) on --danger-soft over {surface_token} ({tinted}) is {hover_ratio:.2f}:1 (>= 4.5:1)')
 check('align-items: baseline' in declarations('.slider-only label'), 'slider label and numeric output align on baseline')
 
 # v1.3.0 frozen selectors & overflow resilience (tip 029)

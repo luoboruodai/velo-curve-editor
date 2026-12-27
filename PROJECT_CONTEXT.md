@@ -1,6 +1,6 @@
 # Velo project context
 
-Last updated: **2026-11-06 · AE v1.2.1 / TD v1.1.0**
+Last updated: **2026-12-27 · AE v1.4.0 / TD v1.1.0**
 
 This is the compact, public handoff for future agents and maintainers. It preserves product intent, architecture, verified decisions and failure boundaries without private chat logs, local paths, credentials or real user data.
 
@@ -15,18 +15,20 @@ Current capabilities:
 - Built-in and user presets, EaseCopy, adaptive accent themes and native settings.
 - Live CHOP output plus opt-in native Animation COMP keyframe export.
 
-## 1A. After Effects v1.2.1
+## 1A. After Effects v1.4.0
 
-The repository also contains a separate AE CEP product. It does not turn the TD component into HTML or change the native TOX. `ae/VeloAE/` holds the local panel and ExtendScript host bridge; `ae/tools/` holds offline and package checks; `ae/packaging/` holds the concise offline bilingual guides.
+The repository also contains a separate AE CEP product. It does not turn the TD component into HTML or change the native TOX. `ae/VeloAE/` holds the local panel and ExtendScript host bridge; `ae/tools/` holds offline and package checks; `ae/tests/` holds isolated host acceptance scripts; `ae/packaging/` holds the concise offline bilingual guides.
 
-- The manifest and host engine are `1.2.1`; TD's `VERSION` remains `1.1.0`.
+- The manifest and host engine are `1.4.0`; TD's `VERSION` remains `1.1.0`.
+- Four easing modes (Linear / Attack / Return / Yoyo) and first-class Overshoot curves sit alongside Bezier, Elastic and Bounce. Live preview writes to the selected keyframes with single-step undo and loading states; all theme presets meet WCAG AA contrast, the narrow-panel layout avoids truncation, and controls expose keyboard and screen-reader semantics.
 - `readCurve()` imports selected keyframe values, times and native tangents. `Inspect` remains read-only and does not overwrite the editor. Arrays can use one shared ease object or separate dimensional eases; constant dimensions are not collapsed into a mismatched curve.
-- Multi-anchor Bezier writes native keys and per-span Temporal Ease where AE supports the shape, replacing redundant selected anchors. Hidden shape knots and linked spatial negative speeds use explicitly reported local sampling rather than silent native distortion. Legacy single-segment scalar, Elastic/Bounce and EaseCopy behavior is retained.
+- Multi-anchor Bezier writes native keys and per-span Temporal Ease where AE supports the shape, including Position, Scale, Anchor Point and Color (no 25-key dense bake for a single segment, upward overshoot preserved), replacing redundant selected anchors. Hidden shape knots and linked spatial negative speeds use explicitly reported local sampling rather than silent native distortion.
+- Elastic and Bounce write sparse physics keyframes by default; In-Out curves keep a true In-Out shape instead of degrading to Out, re-applying to the same selection is idempotent, and multi-span / multi-property speeds are preserved. Spans under two frames or impossible plans fall back to sampled keys. EaseCopy behavior is retained.
 - Segment state-key serialization remains cached by segment-array reference, with scalar values always read afresh. The measured key-path timing is not a whole-AE speed claim.
 - The native tab is plain `Velo`. Compact status remains next to the mode buttons; longer feedback uses a separate notification. CEP content can grow and scroll internally, but outer-window expansion is not claimed.
-- Offline regressions and package checks total **1,015**, with **11** real macOS / AE 2026 native-curve checks. Test compositions and original settings are restored. Windows receives native installer build and CLI checks, not a Windows AE runtime certification.
-- `ae/installer/` provides a Tkinter native UI, payload/hash verification, complete backup, rollback and restore. Its 23 tests also cover bounded backup labels, platform version inputs and ICO directory/PNG frame boundaries. Native macOS install/upgrade/restore is verified with real backup hashes; Chinese and English content has measured height and reduced-window scrolling checks. macOS and Windows packages must be built on their respective platforms, with bundle/PE version metadata verified during the build. Cavalry and TouchDesigner installers remain future work.
-- Read `ae/README.md`, `docs/RELEASE_v1.2.1.md` and `docs/VERIFICATION.md` for the exact feature and evidence boundaries.
+- Last completed gate (v1.3.0): **3,020** AE offline/package checks, **36** installer tests and **77** TouchDesigner offline regressions (8 suites); v1.4.0 gate: **3,585** AE offline/package checks (15 JS suites = 3,106 + 4 Python suites = 479), **37** installer tests, **77** TouchDesigner offline regressions (8 suites), **10/10** local macOS CEP byte-identical replacement check, and **38/38** real After Effects 2026 (`26.5.4x3`) interactive host checks against the installed `1.4.0` `hostscript.jsx`. The **11** real macOS / AE 2026 native-curve checks were recorded at v1.2.1. Test compositions and original settings are restored. Windows receives native installer build and CLI checks, not a Windows AE runtime certification.
+- `ae/installer/` provides a Tkinter native UI, payload/hash verification, complete backup, rollback and restore. Its 36 tests also cover bounded backup labels, platform version inputs, ICO directory/PNG frame boundaries, assets and layout. Native macOS install/upgrade/restore is verified with real backup hashes; Chinese and English content has measured height and reduced-window scrolling checks. macOS and Windows packages must be built on their respective platforms, with bundle/PE version metadata verified during the build. Cavalry and TouchDesigner installers remain future work.
+- Read `ae/README.md`, `docs/RELEASE_v1.4.0.md` and `docs/VERIFICATION.md` for the exact feature and evidence boundaries.
 
 Read next only as needed:
 
@@ -129,7 +131,7 @@ Use separate evidence layers:
 3. **Native host**: the actual TOX loads in TouchDesigner and the affected action executes.
 4. **Physical interaction / render**: real pointer, keyboard, parameter evaluation or rendered pixels when required by the change.
 
-Current public release baseline: **69 offline regressions**, deterministic repeated builds and native macOS checks. Do not convert a successful build into a claim of native interaction, or a native `keys` table inspection into a claim of manual Animation Editor dragging.
+Current TouchDesigner regression baseline: **77 offline regressions across 8 suites** (69 at the v1.1.0 release), deterministic repeated builds and native macOS checks. Do not convert a successful build into a claim of native interaction, or a native `keys` table inspection into a claim of manual Animation Editor dragging.
 
 ## 7. Change and release checklist
 

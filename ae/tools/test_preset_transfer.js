@@ -136,7 +136,7 @@ const physicsState = model.serializable(model.normalize({
   mode: 'elastic', direction: 'out', elastic_gain: 0.42, frequency: 2.4,
   stiff: 0.73, settle: 0.21, heavy: 0.64, first_bounce: 0.88, sparse_keys: false
 }));
-check(['stiff', 'settle', 'heavy', 'first_bounce', 'sparse_keys'].every(key => Object.prototype.hasOwnProperty.call(model.DEFAULTS, key)), 'curve model defaults include the v1.3.0 physics fields');
+check(['stiff', 'settle', 'heavy', 'first_bounce', 'sparse_keys'].every(key => Object.prototype.hasOwnProperty.call(model.DEFAULTS, key)), 'curve model defaults include the physics fields');
 const physicsUser = { id: 'preset_user_physics', label: 'Elastic 物理', state: physicsState };
 const physicsExport = transfer.presetExportData([physicsUser], [], []);
 const physicsResult = transfer.parsePresetImport(JSON.parse(JSON.stringify(physicsExport)), [], ids);
@@ -170,7 +170,7 @@ function loadWithStored(raw) {
   return new Function('model', 'localStorage', 'i18n', `${defaultsSource[0]}\n${declaration('loadSettings')}\nreturn loadSettings();`)(model, localStorage, i18nStub);
 }
 check(loadWithStored(null).sparse_keys === true, 'absent settings storage defaults sparse_keys to true');
-check(loadWithStored(JSON.stringify({ language: 'en', compact: true })).sparse_keys === true, 'pre-v1.3.0 settings without sparse_keys migrate to true');
+check(loadWithStored(JSON.stringify({ language: 'en', compact: true })).sparse_keys === true, 'legacy settings without sparse_keys migrate to true');
 check(loadWithStored(JSON.stringify({ sparse_keys: false })).sparse_keys === false, 'an explicit stored sparse_keys=false is preserved');
 check(loadWithStored(JSON.stringify({ sparse_keys: true })).sparse_keys === true, 'an explicit stored sparse_keys=true is preserved');
 check(loadWithStored(JSON.stringify({ sparse_keys: 'false' })).sparse_keys === true, 'non-boolean stored sparse_keys falls back safely to the default');

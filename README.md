@@ -18,19 +18,19 @@
 </p>
 
 <p>
-  <a href="https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.3.0"><strong>Download v1.3.0</strong></a> ·
-  <a href="#whats-new-in-v130">What's new</a> ·
+  <a href="https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.4.0"><strong>Download v1.4.0</strong></a> ·
+  <a href="#whats-new">What's new</a> ·
   <a href="#install">Install</a> ·
   <a href="#keyboard-shortcuts">Shortcuts</a> ·
   <a href="ae/README.md">AE guide</a> ·
-  <a href="docs/RELEASE_v1.3.0.md">Release notes</a>
+  <a href="docs/RELEASE_v1.4.0.md">Release notes</a>
 </p>
 
 </div>
 
 ---
 
-Velo is a curve editor for motion designers who want real control over timing. In **After Effects** it runs as a local CEP panel with Bezier, Elastic and Bounce models, multi-anchor editing, true derivative speed view, reusable presets and EaseCopy. In **TouchDesigner** it ships as a separate native COMP with the same curve model and a live 257-sample CHOP output.
+Velo is a curve editor for motion designers who want real control over timing. In **After Effects** it runs as a local CEP panel with Bezier, Elastic, Bounce and Overshoot models, four easing modes (Linear, Attack, Return, Yoyo), multi-anchor editing, true derivative speed view, live preview, reusable presets and EaseCopy. In **TouchDesigner** it ships as a separate native COMP with the same curve model and a live 257-sample CHOP output.
 
 ## Showcase
 
@@ -49,14 +49,18 @@ Velo is a curve editor for motion designers who want real control over timing. I
 
 <sub>Screenshots show the TouchDesigner native build. The After Effects CEP panel shares the same curve model, modes, presets, EaseCopy workflow and four-language interface.</sub>
 
-## What's new in v1.3.0
+<a id="whats-new"></a>
 
-- **Physics sparse keyframes** — Elastic and Bounce curves can be written to After Effects as sparse, editable keyframes placed at the motion's meaningful turning points instead of dense uniform samples, keeping timelines lighter and easier to retime.
-- **After Effects backend hardening** — writes account for time-stretched and time-reversed layers, clamp output to a property's minimum and maximum values where After Effects defines them, and guard spatial tangents and Orientation properties against unsupported writes.
-- **Clear Baked** — remove baked keys from a selected range in a single undoable action when you want to return to clean, hand-placed keyframes.
-- **Refined panel craft** — keyboard shortcuts for preview, reverse, smooth and apply; tighter toolbar, status and toast behavior; and consistent copy across English, 中文, 日本語 and 한국어.
+## What's new in v1.4.0
 
-See the [v1.3.0 release notes](docs/RELEASE_v1.3.0.md) and [Changelog](CHANGELOG.md) for scope and verification status.
+- **Four easing modes and Overshoot** — shape any curve with Linear, Attack, Return or Yoyo easing, and use Overshoot as a first-class curve model alongside Bezier, Elastic and Bounce.
+- **True In-Out sparse physics** — In-Out physics curves now write genuine In-Out sparse keyframes instead of degrading to Out. Re-applying a curve to the same selection is idempotent, and multi-span and multi-property writes keep their speeds correct.
+- **Native multi-dimensional Bezier** — Position, Scale, Anchor Point and Color curves write native After Effects keyframes and Temporal Ease instead of baking a single segment into 25 dense keys, with upward overshoot preserved.
+- **Live preview and accessible panel craft** — preview edits live on the selected keyframes with single-step undo, clear loading states during host calls, WCAG AA contrast across every theme preset, a narrow-panel layout that does not truncate controls, and full keyboard and screen-reader semantics.
+
+See the [v1.4.0 release notes](docs/RELEASE_v1.4.0.md) and [Changelog](CHANGELOG.md) for scope and verification status.
+
+<a id="features"></a>
 
 ## Features
 
@@ -66,20 +70,23 @@ See the [v1.3.0 release notes](docs/RELEASE_v1.3.0.md) and [Changelog](CHANGELOG
 
 | Area | What you can do |
 |---|---|
-| **Curve models** | Edit Bezier, Elastic and Bounce, reverse a curve, and inspect the true derivative rather than a decorative speed line. |
+| **Curve models** | Edit Bezier, Elastic, Bounce and Overshoot with Linear, Attack, Return and Yoyo easing modes, reverse a curve, and inspect the true derivative rather than a decorative speed line. |
 | **Multi-anchor editing** | Insert anchors without changing the existing shape (de Casteljau split), drag anchors and handles in value or speed view, snap to continuous tangents, and choose ordinary or shape-preserving deletion. |
-| **After Effects output** | **Read** selected keyframe times, values and native tangents; write multi-anchor Bezier as native keys with per-span Temporal Ease where AE can represent them, in one undo group. Hidden shape knots and linked spatial negative speeds use disclosed local sampling. |
+| **After Effects output** | **Read** selected keyframe times, values and native tangents; write multi-anchor Bezier — including Position, Scale, Anchor Point and Color — as native keys with per-span Temporal Ease where AE can represent them, and Elastic/Bounce as sparse physics keyframes by default, in one undo group. Hidden shape knots, linked spatial negative speeds and spans too short for sparse planning use disclosed local sampling. |
+| **Live preview** | Preview edits on the selected keyframes as you shape the curve, with single-step undo and clear loading states while After Effects responds. |
 | **EaseCopy** | Copy easing or numerical values independently, preserve the target's other attribute, use passthrough where appropriate, and undo a paste as one action. |
 | **Presets** | 22 built-in presets, user presets, drag-to-reorder cards, hide built-ins, and full v2 configuration export/import via the system save dialog with conflict-ID remapping. |
-| **Interface** | Four languages, four preset positions, compact mode, adjustable card size and grid, in-panel color picker, reduced motion, and dismissible status notifications. |
+| **Interface** | Four languages, four preset positions, compact mode, adjustable card size and grid, in-panel color picker, reduced motion, WCAG AA contrast across all theme presets, narrow-panel layout without truncation, keyboard and screen-reader semantics, and dismissible status notifications. |
+
+<a id="install"></a>
 
 ## Install
 
 ### Option 1 — Offline installer (macOS / Windows)
 
-1. Download the installer for your platform from the [v1.3.0 release](https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.3.0):
-   - **macOS:** `VeloInstaller_v1.3.0_macOS.zip` → extract and open `VeloInstaller.app`.
-   - **Windows:** `VeloInstaller_v1.3.0_Windows.exe` → run it.
+1. Download the installer for your platform from the [v1.4.0 release](https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.4.0):
+   - **macOS:** `VeloInstaller_v1.4.0_macOS.zip` → extract and open `VeloInstaller.app`.
+   - **Windows:** `VeloInstaller_v1.4.0_Windows.exe` → run it.
 2. Verify the file against the matching `*_SHA256SUMS.txt` attached to the same release.
 3. Follow the prompts, then save your project and **restart After Effects**.
 
@@ -89,13 +96,15 @@ The installer embeds the panel, verifies its payload before writing, backs up an
 
 ### Option 2 — Manual CEP copy
 
-1. Download **`VeloAE_v1.3.0_macOS_Windows.zip`** from the [v1.3.0 release](https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.3.0) (the installable panel attachment, not GitHub's automatic *Source code* archive) and check it against `VeloAE_v1.3.0_SHA256SUMS.txt`.
+1. Download **`VeloAE_v1.4.0_macOS_Windows.zip`** from the [v1.4.0 release](https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.4.0) (the installable panel attachment, not GitHub's automatic *Source code* archive) and check it against `VeloAE_v1.4.0_SHA256SUMS.txt`.
 2. Quit After Effects, then copy `com.velo.curveeditor` from the extracted archive into your user CEP extensions folder:
    - **macOS:** `~/Library/Application Support/Adobe/CEP/extensions/`
    - **Windows:** `%APPDATA%\Adobe\CEP\extensions\`
 3. Reopen After Effects and choose **Window → Extensions → Velo**.
 
 No Node.js, Python, online account or additional extension is required — the Adobe CEP bridge is bundled locally. If your system blocks unsigned CEP panels, follow the [English offline guide](ae/packaging/README.en.md) or [中文安装指南](ae/packaging/README.md) to set `PlayerDebugMode` for your CSXS version only.
+
+<a id="touchdesigner-quick-start"></a>
 
 ### TouchDesigner quick start
 
@@ -106,6 +115,8 @@ TouchDesigner uses a **separate native COMP**, not the CEP panel:
 3. Optional: use **Settings → Graph → 写入关键帧** to export a uniquely named `velo_animation[_NN]` Animation COMP with 258 `linear()` keys at frames 0–257.
 
 Full details: [English TD documentation](README_EN.md) · [中文 TD 文档](README_CN.md). Do not copy the After Effects CEP folder into TouchDesigner or Cavalry.
+
+<a id="keyboard-shortcuts"></a>
 
 ## Keyboard shortcuts
 
@@ -120,13 +131,15 @@ Available in the After Effects panel while the curve editor has focus (shortcuts
 
 Mouse helpers: **double-click** the canvas to insert a shape-preserving anchor, **right-click** an anchor for *Smooth / Shape-preserving delete / Delete*, and **Shift + right-click** to delete while preserving shape.
 
+<a id="compatibility--verification"></a>
+
 ## Compatibility & verification
 
 | Item | Status |
 |---|---|
 | **Package** | Portable CEP ZIP plus native macOS `.app` and Windows `.exe` installers; no runtime download needed. |
 | **Manifest** | Declares After Effects `17.0` and later (CSXS `7.0`), which covers AE 2023+. A declared range does not mean every version was exercised. |
-| **macOS host checks** | Recorded on After Effects 2026 (`26.5x89`) using isolated test compositions. See the [v1.3.0 release notes](docs/RELEASE_v1.3.0.md) for the current run. |
+| **macOS host checks** | Recorded on After Effects 2026 (`26.5x89`) using isolated test compositions. See the [v1.4.0 release notes](docs/RELEASE_v1.4.0.md) for the current run. |
 | **Windows** | Source, path, syntax, archive and native-installer CLI checks run on Windows CI. **This is not a Windows After Effects host validation.** |
 | **TouchDesigner** | Separate native COMP at v1.1.0, verified on macOS / TouchDesigner 2025.31550; Windows TD runtime is not verified. |
 | **Cavalry / TD installers** | Not included. |
@@ -168,10 +181,10 @@ bash tools/build_tox.sh
 
 <br>
 
-The panel has no runtime dependencies. Run the After Effects offline suites from the repository root:
+The panel has no runtime dependencies. Running the offline checks from source requires **Node.js 22+** and **Python 3.12+**. Run the After Effects offline suites from the repository root:
 
 ```bash
-node --check ae/VeloAE/js/main.js
+for f in ae/VeloAE/js/*.js; do node --check "$f"; done
 for file in ae/tools/test_*.js; do node "$file"; done
 python3 ae/tools/test_panel_structure.py
 python3 ae/tools/test_theme_tokens.py
@@ -198,6 +211,7 @@ ae/
 ├── VeloAE/              After Effects CEP panel (HTML/CSS/JS, ExtendScript host, CSXS manifest)
 ├── installer/           Offline macOS .app / Windows .exe installer and its unit tests
 ├── packaging/           Offline bilingual install guides and third-party notices
+├── tests/               Isolated After Effects host acceptance and physical-input scripts
 └── tools/               Offline JS/Python checks and deterministic release builder
 src/                     TouchDesigner native COMP source
 tools/                   TouchDesigner TOX build script and regression tests
@@ -218,7 +232,7 @@ docs/
 No. Editing, presets and After Effects writes all run locally inside the CEP panel. Python is only needed if you build installers from source.
 
 **Why did part of my curve use sampled keys instead of native Temporal Ease?**
-After Effects cannot represent every curve natively. Spans with shape-preserving hidden knots, physics curves, or negative speeds on linked spatial properties such as Position (which AE clamps to zero) fall back to explicitly reported local sampling.
+After Effects cannot represent every curve natively. Spans with shape-preserving hidden knots, or negative speeds on linked spatial properties such as Position (which AE clamps to zero), fall back to explicitly reported local sampling. Physics curves (Elastic and Bounce) write sparse keyframes by default and fall back to sampled keys only when a span is shorter than two frames or a sparse keyframe plan cannot be built.
 
 **Where are my presets and settings stored?**
 Locally on your machine. Use **Export presets** before upgrading if you want a backup; v2 exports include built-ins, user presets, hidden state and ordering.
@@ -248,7 +262,7 @@ No. TouchDesigner uses its own native TOX from the v1.1.0 release, and Cavalry i
 
 <p>
   <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="docs/RELEASE_v1.3.0.md">v1.3.0 Release Notes</a> ·
+  <a href="docs/RELEASE_v1.4.0.md">v1.4.0 Release Notes</a> ·
   <a href="README.zh-CN.md">简体中文</a> ·
   <a href="https://github.com/luoboruodai/velo-curve-editor/releases">All Releases</a>
 </p>

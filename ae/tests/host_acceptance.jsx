@@ -1,7 +1,91 @@
 (function () {
-    var root = "/Users/vibecoding_prj/td仿ae拉曲线插件";
-    var outDir = new Folder(root + "/private/verification/ae_v001_host");
-    if (!outDir.exists) outDir.create();
+    function veloRepoRoot() {
+        var override = "";
+        try {
+            if (typeof $.global.VELO_REPO_ROOT === "string" && $.global.VELO_REPO_ROOT) {
+                override = $.global.VELO_REPO_ROOT;
+            }
+        } catch (e1) {}
+        if (!override) {
+            try {
+                var envRoot = $.getenv("VELO_REPO_ROOT");
+                if (envRoot) override = String(envRoot);
+            } catch (e2) {}
+        }
+        if (override) return override.replace(/[\/\\]+$/, "");
+        if (!$.fileName) throw new Error("Cannot resolve repo root: $.fileName is empty (set VELO_REPO_ROOT).");
+        var scriptFile = new File($.fileName);
+        if (!scriptFile.parent || !scriptFile.parent.parent || !scriptFile.parent.parent.parent) {
+            throw new Error("Cannot resolve repo root from $.fileName: " + $.fileName);
+        }
+        return scriptFile.parent.parent.parent.fsName;
+    }
+    function veloEnsureFolder(folder) {
+        if (!folder.exists) folder.create();
+        if (!folder.exists) throw new Error("Could not create directory: " + folder.fsName);
+        return folder;
+    }
+    function veloJson(value) {
+        if ($.global.VeloAE && typeof $.global.VeloAE.stringify === "function") {
+            return $.global.VeloAE.stringify(value);
+        }
+        var i, parts, key;
+        if (value === null || value === undefined) return "null";
+        if (typeof value === "number") return isFinite(value) ? String(value) : "null";
+        if (typeof value === "boolean") return value ? "true" : "false";
+        if (typeof value === "string") {
+            return "\"" + value.replace(/\\/g, "\\\\").replace(/\"/g, "\\\"").replace(/\r/g, "\\r").replace(/\n/g, "\\n").replace(/\t/g, "\\t") + "\"";
+        }
+        if (value instanceof Array) {
+            parts = [];
+            for (i = 0; i < value.length; i++) parts.push(veloJson(value[i]));
+            return "[" + parts.join(",") + "]";
+        }
+        if (typeof value === "object") {
+            parts = [];
+            for (key in value) {
+                if (value.hasOwnProperty(key)) parts.push(veloJson(key) + ":" + veloJson(value[key]));
+            }
+            return "{" + parts.join(",") + "}";
+        }
+        return "null";
+    }
+    function veloWriteFile(folder, name, text) {
+        var targetFolder = folder || Folder.temp;
+        var file = new File(targetFolder.fsName + "/" + name);
+        try {
+            veloEnsureFolder(targetFolder);
+            file.encoding = "UTF-8";
+            if (!file.open("w")) throw new Error("open(w) failed for " + file.fsName);
+            file.write(text);
+            file.close();
+            return file;
+        } catch (primaryError) {
+            try { file.close(); } catch (closeError) {}
+            if (targetFolder.fsName === Folder.temp.fsName) throw primaryError;
+            var fallback = new File(Folder.temp.fsName + "/" + name);
+            fallback.encoding = "UTF-8";
+            if (!fallback.open("w")) throw primaryError;
+            fallback.write(text);
+            fallback.close();
+            return fallback;
+        }
+    }
+    function veloLoadHost(root) {
+        var hostFile = new File(root + "/ae/VeloAE/jsx/hostscript.jsx");
+        if (!hostFile.exists) throw new Error("Missing hostscript: " + hostFile.fsName);
+        hostFile.encoding = "UTF-8";
+        if (!hostFile.open("r")) throw new Error("Cannot open hostscript: " + hostFile.fsName);
+        var source = hostFile.read();
+        hostFile.close();
+        var api = eval(source + "\nVeloAE;");
+        if (!api) throw new Error("hostscript.jsx did not expose VeloAE");
+        $.global.VeloAE = api;
+        return api;
+    }
+
+    var VeloAE = null;
+    var outDir = null;
     var report = { started: new Date().toString(), aeVersion: app.version, tests: [], cleanup: [] };
     var comp = null;
     var folder = null;
@@ -12,11 +96,7 @@
     var i;
 
     function write(name, text) {
-        var file = new File(outDir.fsName + "/" + name);
-        file.encoding = "UTF-8";
-        file.open("w");
-        file.write(text);
-        file.close();
+        return veloWriteFile(outDir, name, text);
     }
     function parse(result) {
         return eval("(" + result + ")");
@@ -26,7 +106,7 @@
             fn();
             report.tests.push({ name: name, ok: true });
         } catch (error) {
-            report.tests.push({ name: name, ok: false, error: String(error), line: error.line || 0 });
+            report.tests.push({ name: name, ok: false, error: String(error), line: (error && error.line) || 0 });
         }
     }
     function check(condition, message) {
@@ -48,7 +128,9 @@
     for (i = 0; i <= 256; i++) samples.push(i / 256);
 
     try {
-        $.evalFile(root + "/ae/VeloAE/jsx/hostscript.jsx");
+        var root = veloRepoRoot();
+        outDir = veloEnsureFolder(new Folder(root + "/private/verification/ae_v001_host"));
+        VeloAE = veloLoadHost(root);
         folder = app.project.items.addFolder("Velo_AE_Acceptance_Temp");
         comp = app.project.items.addComp("Velo_AE_Acceptance_Comp", 64, 64, 1, 0.5, 24);
         comp.parentFolder = folder;
@@ -131,7 +213,7 @@
             pair(position, 1, 2);
             var applied = parse(VeloAE.apply(baked()));
             check(applied.ok, "could not prepare the render composition");
-            var temporary = new File("/tmp/velo_ae_acceptance.mp4");
+            var temporary = new File(Folder.temp.fsName + "/velo_ae_acceptance.mp4");
             var output = new File(outDir.fsName + "/Acceptance.mp4");
             if (temporary.exists) temporary.remove();
             if (output.exists) output.remove();
@@ -148,7 +230,7 @@
             report.render = { path: output.fsName, bytes: output.length, width: comp.width, height: comp.height, duration: comp.duration, frameRate: comp.frameRate, previousQueueItems: before };
         });
     } catch (error) {
-        report.fatal = { error: String(error), line: error.line || 0 };
+        report.fatal = { error: String(error), line: (error && error.line) || 0 };
     } finally {
         try {
             for (i = app.project.renderQueue.numItems; i >= 1; i--) {
@@ -162,9 +244,9 @@
         try { if (testSolid) { testSolid.remove(); report.cleanup.push("removed acceptance solid source"); } } catch (error) { report.cleanup.push("solid cleanup: " + error); }
         try { if (folder) { folder.remove(); report.cleanup.push("removed acceptance folder"); } } catch (error) { report.cleanup.push("folder cleanup: " + error); }
         try { if (original && original.parentFolder) original.openInViewer(); } catch (error) { report.cleanup.push("original viewer restore: " + error); }
-        report.remainingProjectItems = app.project.numItems;
+        try { report.remainingProjectItems = app.project.numItems; } catch (error) { report.cleanup.push("item count: " + error); }
         report.finished = new Date().toString();
-        write("Acceptance.json", VeloAE.stringify(report));
-        write("Cleanup.log", report.cleanup.join("\n"));
+        try { write("Acceptance.json", veloJson(report)); } catch (error) { $.writeln("Acceptance.json write failed: " + error); }
+        try { write("Cleanup.log", report.cleanup.join("\n")); } catch (error) { $.writeln("Cleanup.log write failed: " + error); }
     }
 }());

@@ -34,9 +34,17 @@
           </div>
           <span id="speedInfo" class="speed-info" data-i18n="speed.info" hidden>速度</span>
           <span id="tangentSnapHint" class="anchor-snap-hint" data-i18n="status.tangentSnap" hidden>连续切线</span>
+          <div id="dragReadout" class="drag-readout" aria-hidden="true" hidden></div>
         </div>
 
         <section id="paramsContainer">
+          <div id="easeModeGroup" class="ease-mode-group" role="group" aria-label="缓动模式" data-i18n-aria-label="group.easeMode">
+            <button type="button" class="ease-mode-btn active" data-ease-mode="standard" aria-pressed="true" data-i18n="mode.standard">标准</button>
+            <button type="button" class="ease-mode-btn" data-ease-mode="linear" aria-pressed="false" data-i18n="mode.linear">线性</button>
+            <button type="button" class="ease-mode-btn" data-ease-mode="attack" aria-pressed="false" data-i18n="mode.attack">急袭</button>
+            <button type="button" class="ease-mode-btn" data-ease-mode="return" aria-pressed="false" data-i18n="mode.return">回弹</button>
+            <button type="button" class="ease-mode-btn" data-ease-mode="yoyo" aria-pressed="false" data-i18n="mode.yoyo">往返</button>
+          </div>
           <div id="bezierDataPanel" class="param-group">
             <div class="json-export-group">
               <input id="bezierJsonOutput" type="text" readonly title="当前曲线 JSON" aria-label="当前曲线 JSON" data-i18n-title="curve.json" data-i18n-aria-label="curve.json">
@@ -46,7 +54,7 @@
           <div id="elasticParamsPanel" class="param-group slider-only" hidden>
             <label><span data-i18n="param.amplitude">幅度</span> <output id="ampValue">0.50</output><input id="ampSlider" type="range" min="0" max="100" value="50" title="幅度" aria-label="幅度" data-i18n-title="param.amplitude" data-i18n-aria-label="param.amplitude"></label>
             <label><span data-i18n="param.frequency">频率</span> <output id="freqValue">2.00</output><input id="freqSlider" type="range" min="50" max="1000" value="200" title="频率" aria-label="频率" data-i18n-title="param.frequency" data-i18n-aria-label="param.frequency"></label>
-            <div class="param-subgroup">
+            <div class="param-subgroup" hidden>
               <label><span data-i18n="param.stiffness">刚度</span> <output id="stiffValue">0.50</output><input id="stiffSlider" type="range" min="0" max="100" value="50" title="刚度" aria-label="刚度" data-i18n-title="param.stiffness" data-i18n-aria-label="param.stiffness"></label>
               <label><span data-i18n="param.settle">收敛</span> <output id="settleValue">0.50</output><input id="settleSlider" type="range" min="0" max="100" value="50" title="收敛" aria-label="收敛" data-i18n-title="param.settle" data-i18n-aria-label="param.settle"></label>
             </div>
@@ -54,10 +62,13 @@
           <div id="bounceParamsPanel" class="param-group slider-only" hidden>
             <label><span data-i18n="param.restitution">恢复系数</span> <output id="corValue">0.50</output><input id="corSlider" type="range" min="0" max="100" value="50" title="恢复系数" aria-label="恢复系数" data-i18n-title="param.restitution" data-i18n-aria-label="param.restitution"></label>
             <label><span data-i18n="param.period">周期</span> <output id="periodValue">0.50</output><input id="periodSlider" type="range" min="0" max="200" value="50" title="周期" aria-label="周期" data-i18n-title="param.period" data-i18n-aria-label="param.period"></label>
-            <div class="param-subgroup">
+            <div class="param-subgroup" hidden>
               <label><span data-i18n="param.heavy">重力</span> <output id="heavyValue">0.50</output><input id="heavySlider" type="range" min="0" max="100" value="50" title="重力" aria-label="重力" data-i18n-title="param.heavy" data-i18n-aria-label="param.heavy"></label>
               <label><span data-i18n="param.firstBounce">首弹</span> <output id="firstBounceValue">0.50</output><input id="firstBounceSlider" type="range" min="0" max="100" value="50" title="首弹" aria-label="首弹" data-i18n-title="param.firstBounce" data-i18n-aria-label="param.firstBounce"></label>
             </div>
+          </div>
+          <div id="overshootParamsPanel" class="param-group slider-only">
+            <label><span data-i18n="param.overshoot">超调</span> <output id="overshootValue">1.00</output><input id="overshootSlider" type="range" min="0" max="200" value="100" title="超调" aria-label="超调" data-i18n-title="param.overshoot" data-i18n-aria-label="param.overshoot"></label>
           </div>
         </section>
 
@@ -111,14 +122,14 @@
         <h3 id="settingsTitle" data-i18n="settings.open">设置</h3>
         <button id="closeSettingsBtn" class="close-btn" title="关闭设置" aria-label="关闭" data-i18n-title="settings.close" data-i18n-aria-label="settings.closeAria">×</button>
       </header>
-      <nav class="settings-tabs" aria-label="设置分类" data-i18n-aria-label="settings.categories">
-        <button class="settings-tab active" data-settings-page="interface" data-i18n="settings.interface">界面</button>
-        <button class="settings-tab" data-settings-page="presets" data-i18n="settings.presets">预设</button>
-        <button class="settings-tab" data-settings-page="theme" data-i18n="settings.theme">主题</button>
-        <button class="settings-tab" data-settings-page="graph" data-i18n="settings.graph">图形</button>
+      <nav class="settings-tabs" role="tablist" aria-label="设置分类" data-i18n-aria-label="settings.categories">
+        <button id="settingsTabInterface" class="settings-tab active" role="tab" aria-selected="true" aria-controls="settingsPageInterface" tabindex="0" data-settings-page="interface" data-i18n="settings.interface">界面</button>
+        <button id="settingsTabPresets" class="settings-tab" role="tab" aria-selected="false" aria-controls="settingsPagePresets" tabindex="-1" data-settings-page="presets" data-i18n="settings.presets">预设</button>
+        <button id="settingsTabTheme" class="settings-tab" role="tab" aria-selected="false" aria-controls="settingsPageTheme" tabindex="-1" data-settings-page="theme" data-i18n="settings.theme">主题</button>
+        <button id="settingsTabGraph" class="settings-tab" role="tab" aria-selected="false" aria-controls="settingsPageGraph" tabindex="-1" data-settings-page="graph" data-i18n="settings.graph">图形</button>
       </nav>
       <div class="settings-content">
-        <section class="settings-page" data-page="interface">
+        <section id="settingsPageInterface" class="settings-page" role="tabpanel" aria-labelledby="settingsTabInterface" data-page="interface">
           <h4 data-i18n="settings.interfaceTitle">界面设置</h4>
           <fieldset><legend data-i18n="settings.layout">布局</legend>
             <label class="setting-row" for="languageSelect"><span data-i18n="settings.language">语言</span>
@@ -130,17 +141,17 @@
           </fieldset>
           <fieldset><legend data-i18n="settings.interaction">交互</legend>
             <label class="setting-row" for="compactToggle"><span data-i18n="settings.compact">紧凑模式</span>
-              <span class="switch"><input id="compactToggle" type="checkbox"><span class="switch-track"></span></span>
+              <span class="switch"><input id="compactToggle" type="checkbox" role="switch" aria-checked="false"><span class="switch-track"></span></span>
             </label>
             <label class="setting-row" for="motionToggle"><span data-i18n="settings.reduceMotion">减少动效</span>
-              <span class="switch"><input id="motionToggle" type="checkbox"><span class="switch-track"></span></span>
+              <span class="switch"><input id="motionToggle" type="checkbox" role="switch" aria-checked="false"><span class="switch-track"></span></span>
             </label>
             <label class="setting-row" for="autoApplyPreset"><span data-i18n="settings.autoInspect">Apply 前检查目标</span>
-              <span class="switch"><input id="autoApplyPreset" type="checkbox" checked><span class="switch-track"></span></span>
+              <span class="switch"><input id="autoApplyPreset" type="checkbox" role="switch" aria-checked="true" checked><span class="switch-track"></span></span>
             </label>
           </fieldset>
         </section>
-        <section class="settings-page" data-page="presets" hidden>
+        <section id="settingsPagePresets" class="settings-page" role="tabpanel" aria-labelledby="settingsTabPresets" data-page="presets" hidden>
           <h4 data-i18n="settings.presetManagement">预设管理</h4>
           <fieldset><legend data-i18n="settings.presetCards">预设卡</legend>
             <p class="settings-hint" data-i18n="settings.presetHint">拖拽排序 · 右键删除 / 导出</p>
@@ -153,7 +164,7 @@
             <button id="restorePresetsBtn" class="secondary-btn full-width" data-i18n="settings.restoreHidden">恢复隐藏预设</button>
           </fieldset>
         </section>
-        <section class="settings-page" data-page="theme" hidden>
+        <section id="settingsPageTheme" class="settings-page" role="tabpanel" aria-labelledby="settingsTabTheme" data-page="theme" hidden>
           <h4 data-i18n="settings.themeTitle">主题设置</h4>
           <fieldset><legend data-i18n="settings.colors">颜色</legend>
             <label class="setting-row" for="themeColor"><span data-i18n="settings.curveColor">曲线颜色</span> <input id="themeColor" type="color" value="#4a90e2"></label>
@@ -164,7 +175,7 @@
             <div class="settings-button-row"><button class="secondary-btn theme-choice" data-color="#4a90e2" data-i18n="theme.blue">蓝色</button><button class="secondary-btn theme-choice" data-color="#39c5cf" data-i18n="theme.cyan">青色</button><button class="secondary-btn theme-choice" data-color="#f2b35d" data-i18n="theme.amber">琥珀</button></div>
           </fieldset>
         </section>
-        <section class="settings-page" data-page="graph" hidden>
+        <section id="settingsPageGraph" class="settings-page" role="tabpanel" aria-labelledby="settingsTabGraph" data-page="graph" hidden>
           <h4 data-i18n="settings.graphTitle">图形设置</h4>
           <fieldset><legend data-i18n="settings.grid">网格</legend>
             <label class="setting-row"><span data-i18n="settings.gridXY">网格 X / Y</span> <span class="grid-inputs"><input id="gridX" type="number" min="1" max="20" value="4" aria-label="网格 X" data-i18n-aria-label="settings.gridX"><input id="gridY" type="number" min="1" max="20" value="4" aria-label="网格 Y" data-i18n-aria-label="settings.gridY"></span></label>
@@ -172,9 +183,10 @@
           <fieldset><legend data-i18n="settings.curve">曲线</legend>
             <label class="setting-row" for="curvePrecision"><span data-i18n="settings.precision">曲线精度</span> <span class="setting-slider"><input id="curvePrecision" type="range" min="50" max="1000" step="10" value="300"><output id="curvePrecisionValue">300</output></span></label>
             <label class="setting-row" for="speedToggle"><span data-i18n="settings.speedBackground">贝塞尔速度背景</span>
-              <span class="switch"><input id="speedToggle" type="checkbox" checked><span class="switch-track"></span></span>
+              <span class="switch"><input id="speedToggle" type="checkbox" role="switch" aria-checked="true" checked><span class="switch-track"></span></span>
             </label>
-            <label class="setting-row" for="sparseKeysToggle" title="为 Elastic / Bounce 仅写入极值关键帧，跨度不足时自动回退为烘焙采样" data-i18n-title="settings.sparseKeysHint"><span data-i18n="settings.sparseKeys">物理稀疏关键帧</span><span class="switch"><input id="sparseKeysToggle" type="checkbox" checked><span class="switch-track"></span></span></label>
+            <label class="setting-row" for="sparseKeysToggle" title="为 Elastic / Bounce 仅写入极值关键帧，跨度不足时自动回退为烘焙采样" data-i18n-title="settings.sparseKeysHint"><span data-i18n="settings.sparseKeys">物理稀疏关键帧</span><span class="switch"><input id="sparseKeysToggle" type="checkbox" role="switch" aria-checked="true" checked><span class="switch-track"></span></span></label>
+            <label class="setting-row" for="livePreviewToggle" title="拖动时实时预览（单次撤销）" data-i18n-title="tooltip.livePreview"><span data-i18n="settings.livePreview">实时预览</span><span class="switch"><input id="livePreviewToggle" type="checkbox" role="switch" aria-checked="false"><span class="switch-track"></span></span></label>
             <label class="setting-row" for="speedStrength"><span data-i18n="settings.backgroundStrength">背景强度</span> <span class="setting-slider"><input id="speedStrength" type="range" min="5" max="65" value="28"><output id="speedStrengthValue">28%</output></span></label>
             <button id="fitCurveBtn" class="secondary-btn full-width" data-i18n="settings.fitCurve">适配当前曲线</button>
           </fieldset>

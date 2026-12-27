@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import os
+import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -18,17 +22,21 @@ ROOT = Path(__file__).resolve().parents[3]
 
 class AssetTests(unittest.TestCase):
     def test_version_file_and_installer_constant_are_synchronized(self):
-        self.assertEqual(VERSION, '1.3.0')
-        self.assertEqual((ROOT / 'VERSION').read_text(encoding='utf-8'), f'{VERSION}\n')
+        expected = (ROOT / 'VERSION').read_text(encoding='utf-8')
+        self.assertEqual(VERSION, expected.strip())
+        self.assertEqual(expected, f'{VERSION}\n')
 
     def test_installer_sources_have_no_stale_version_literals(self):
         from ae.installer.ui import RELEASE_URL
         installer = Path(__file__).resolve().parents[1]
-        stale = tuple(f'1.2.{patch}' for patch in (0, 1))
+        current = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
+        # Pinned packager versions and the 0.0.0 plist sentinel are not release versions.
+        pinned = re.compile(r'PyInstaller==\d+\.\d+\.\d+')
+        literal = re.compile(r'(?<![\d.])\d+\.\d+\.\d+(?![\d.])')
         for path in sorted(list(installer.glob('*.py')) + list((installer / 'tests').glob('*.py'))):
-            source = path.read_text(encoding='utf-8')
-            for version in stale:
-                self.assertNotIn(version, source, path.name)
+            source = pinned.sub('', path.read_text(encoding='utf-8'))
+            stale = sorted({version for version in literal.findall(source) if version not in (current, '0.0.0')})
+            self.assertEqual(stale, [], f'{path.name}: stale version literals {stale}')
         self.assertTrue(RELEASE_URL.endswith(f'/releases/tag/v{VERSION}'))
 
     def test_frozen_icon_assets_are_valid(self):
@@ -203,12 +211,47 @@ class AssetTests(unittest.TestCase):
         from ae.installer.build_installer import windows_version_text
         text = windows_version_text()
         expected = tuple(int(part) for part in VERSION.split('.')) + (0,)
-        self.assertEqual(expected, (1, 3, 0, 0))
+        release = tuple(int(part) for part in (ROOT / 'VERSION').read_text(encoding='utf-8').strip().split('.')) + (0,)
+        self.assertEqual(expected, release)
         for field in ('filevers', 'prodvers'):
             self.assertIn(f'{field}={expected}', text)
         self.assertIn(f"StringStruct('FileVersion', '{VERSION}')", text)
         self.assertIn(f"StringStruct('ProductVersion', '{VERSION}')", text)
         self.assertIn("StringStruct('OriginalFilename', 'VeloInstaller.exe')", text)
+
+    def test_sha256sums_is_lf_only_and_accepted_by_shasum(self):
+        import inspect
+        from ae.installer import build_installer
+        self.assertIn('write_sha256sums(', inspect.getsource(build_installer.build))
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            artifact = directory / f'VeloInstaller_v{VERSION}_macOS.zip'
+            artifact.write_bytes(b'velo-installer-artifact')
+            sums = directory / f'VeloInstaller_v{VERSION}_macos_SHA256SUMS.txt'
+            real_open = Path.open
+            newlines = []
+
+            def spy_open(self, mode='r', *args, **kwargs):
+                # write_sha256sums uses Path.open(newline=...) rather than Path.write_text(newline=...)
+                # so the installer also runs on macOS system Python 3.9. Only inspect write opens.
+                if 'w' in mode:
+                    newlines.append(kwargs.get('newline'))
+                return real_open(self, mode, *args, **kwargs)
+
+            with patch.object(Path, 'open', spy_open):
+                build_installer.write_sha256sums(sums, artifact)
+            # Explicit newline='\n' is what stops Windows from writing '\r\n'.
+            self.assertEqual(newlines, ['\n'])
+            raw = sums.read_bytes()
+            self.assertNotIn(b'\r', raw)
+            digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+            self.assertEqual(raw, f'{digest}  {artifact.name}\n'.encode('utf-8'))
+            self.assertRegex(raw.decode('utf-8'), r'\A[0-9a-f]{64}  [^\r\n]+\n\Z')
+            shasum = shutil.which('shasum')
+            if shasum:
+                result = subprocess.run([shasum, '-a', '256', '-c', str(sums)], cwd=directory, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f'{artifact.name}: OK', result.stdout)
 
 
 if __name__ == '__main__':

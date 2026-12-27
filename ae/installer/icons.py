@@ -126,7 +126,8 @@ def main():
         subprocess.run(['iconutil', '-c', 'icns', str(iconset), '-o', str(ASSETS / 'Velo.icns')], check=True)
         data = (ASSETS / 'Velo.icns').read_bytes()
         manifest['files']['Velo.icns'] = {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
-    (ASSETS / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+    with (ASSETS / 'manifest.json').open('w', encoding='utf-8', newline='\n') as handle:
+        handle.write(json.dumps(manifest, indent=2) + '\n')
     print(json.dumps({'sizes': len(images), 'icoBytes': len(ico), 'icns': (ASSETS / 'Velo.icns').exists()}))
 
 

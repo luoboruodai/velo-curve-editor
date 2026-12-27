@@ -181,6 +181,14 @@ def mac_archive(app: Path, destination: Path) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def write_sha256sums(path: Path, artifact: Path, digest: str | None = None) -> Path:
+    digest = digest or hashlib.sha256(artifact.read_bytes()).hexdigest()
+    # Path.open(newline=...) works on Python 3.9; Path.write_text(newline=...) is 3.10+.
+    with path.open('w', encoding='utf-8', newline='\n') as handle:
+        handle.write(f'{digest}  {artifact.name}\n')
+    return path
+
+
 def build(platform: str, python: str) -> dict:
     verify_assets()
     build_payload(INSTALLER / 'payload')
@@ -266,8 +274,9 @@ def build(platform: str, python: str) -> dict:
         'validation': ['icon-manifest', 'payload-hash', 'platform-version-metadata', 'native-build', 'native-cli-install', 'bundle-signature'] if platform == 'macos' else ['icon-manifest', 'payload-hash', 'platform-version-metadata', 'native-build', 'native-cli-install'],
         'nativeUiVerified': False,
     }
-    (DIST / f'VeloInstaller_v{VERSION}_{platform}.manifest.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-    (DIST / f'VeloInstaller_v{VERSION}_{platform}_SHA256SUMS.txt').write_text(f'{digest}  {artifact.name}\n', encoding='utf-8')
+    with (DIST / f'VeloInstaller_v{VERSION}_{platform}.manifest.json').open('w', encoding='utf-8', newline='\n') as handle:
+        handle.write(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
+    write_sha256sums(DIST / f'VeloInstaller_v{VERSION}_{platform}_SHA256SUMS.txt', artifact, digest)
     shutil.rmtree(candidate, ignore_errors=True)
     return report
 

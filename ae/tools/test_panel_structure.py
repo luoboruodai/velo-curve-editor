@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 PANEL = ROOT / 'VeloAE'
+VERSION = (ROOT.parent / 'VERSION').read_text(encoding='utf-8').strip()
 checks = 0
 
 
@@ -19,7 +20,7 @@ def check(condition, message):
 manifest = PANEL / 'CSXS' / 'manifest.xml'
 root = ET.parse(manifest).getroot()
 check(root.attrib['ExtensionBundleId'] == 'com.velo.curveeditor', 'bundle id is stable')
-check(root.attrib['ExtensionBundleVersion'] == '1.3.0' and root.find('./ExtensionList/Extension').attrib['Version'] == '1.3.0', 'manifest bundle and extension versions are 1.3.0')
+check(root.attrib['ExtensionBundleVersion'] == VERSION and root.find('./ExtensionList/Extension').attrib['Version'] == VERSION, f'manifest bundle and extension versions match VERSION ({VERSION})')
 main_path = root.findtext('./DispatchInfoList/Extension/DispatchInfo/Resources/MainPath')
 script_path = root.findtext('./DispatchInfoList/Extension/DispatchInfo/Resources/ScriptPath')
 check((PANEL / main_path).is_file(), 'manifest HTML exists')
@@ -95,6 +96,7 @@ check(re.search(r'id="settingsModal"[^>]*\bhidden\b', html) is not None, 'settin
 check(re.search(r'id="previewCanvas"[^>]*aria-hidden="true"', html) is not None, 'preview overlay is noninteractive')
 
 main = (PANEL / 'js' / 'main.js').read_text(encoding='utf-8')
+css = (PANEL / 'css' / 'style.css').read_text(encoding='utf-8')
 check('VeloAE.inspect()' in main, 'host inspection is wired')
 check('VeloAE.apply(' in main, 'host apply is wired')
 check('VeloAE.easeCopyCopy()' in main and 'VeloAE.easeCopyPaste(' in main, 'EaseCopy host calls are wired')
@@ -120,10 +122,21 @@ check('selectedPresetId' in main and 'item.dataset.id === selectedPresetId' in m
 check('contextmenu' in main and 'dragstart' in main and 'restorePresetsBtn' in main, 'preset management is wired')
 check('button.draggable = !window.CSInterface' in main and 'startPresetPointerDrag' in main, 'CEP presets use pointer dragging while browser drag and drop remains available')
 check('Math.hypot(moveEvent.clientX - event.clientX, moveEvent.clientY - event.clientY) < 6' in main, 'preset dragging starts only after a movement threshold')
-check('document.elementFromPoint' in main and "classList.add('drop-target')" in main, 'pointer dragging identifies and highlights a real target card')
+check('document.elementFromPoint' in main and "classList.add('drop-target')" not in main, 'pointer dragging still resolves the target card via document.elementFromPoint without the legacy drop-target highlight')
+check("line.className = 'preset-drop-indicator'" in main and "line.style.height = '2px'" in main and 'function showPresetDropIndicator(' in main and 'function hidePresetDropIndicator(' in main, 'pointer dragging renders a 2px .preset-drop-indicator line element')
+check('.preset-drop-indicator {' in css and '.preset-drop-indicator.visible' in css, 'style.css styles the .preset-drop-indicator line and its visible state')
+check('cancelActivePresetDrag = () => finish(true);' in main and re.search(r"event\.key !== 'Escape'[\s\S]{0,240}?cancelActivePresetDrag\(\)", main) is not None, 'Escape cancels an in-flight preset pointer drag')
+check('function capturePresetRects(' in main and 'function animatePresetFlip(' in main and 'renderPresetList(previousRects);' in main and 'animatePresetFlip(flipFrom);' in main, 'preset reorder animates cards with FLIP from captured previous rects')
 check("addEventListener('pointercancel'" in main and "addEventListener('lostpointercapture'" in main, 'preset pointer cancellation releases its interaction state')
 check('suppressPresetClick = true;' in main, 'a completed preset drag cannot also apply a card')
-check('function reorderPreset(' in main and "reorderPreset(event.dataTransfer.getData('text/x-velo-preset'), entry.id, entries)" in main, 'pointer and HTML5 dragging share the same persisted ordering function')
+check(
+    'function reorderPreset(source, target, entries, after)' in main
+    and 'if (!cancelled) reorderPreset(entry.id, targetId, entries, dropAfter);' in main
+    and "reorderPreset(event.dataTransfer.getData('text/x-velo-preset'), entry.id, entries, after);" in main
+    and 'function dropAfterTarget(' in main
+    and "storeArray('velo-ae-preset-order', presetOrder);" in main,
+    'pointer and HTML5 dragging share the same persisted ordering function with before/after drop placement',
+)
 check('function exportPresets' in main and 'function importPresets' in main, 'preset import and export are implemented')
 check('function presetExportData' in main and 'function parsePresetImport' in main, 'complete preset configuration has testable import and export paths')
 check("format: 'velo-presets', version: 2" in main, 'complete preset export uses the version 2 schema')
@@ -138,7 +151,7 @@ check(html.count('data-settings-page=') >= 4, 'all four settings pages exist')
 check('min="40" max="104"' in html, 'TD preset card size range is preserved')
 check(re.search(r'class="preview-transport"[^>]*\bhidden\b', html) is not None, 'preview transport is removed from the canvas')
 check(re.search(r'id="speedInfo"[^>]*\bhidden\b', html) is not None, 'speed badge is removed from the canvas')
-preset_render = main.split('function renderPresetList()', 1)[1].split('function applyPreset(', 1)[0]
+preset_render = main.split('function renderPresetList(', 1)[1].split('function applyPreset(', 1)[0]
 check('filter(([, preset]) => preset.mode === state.mode)' in preset_render, 'built-in presets are filtered by current mode')
 check('model.normalize(preset.state).mode === state.mode' in preset_render, 'user presets are filtered by current mode')
 mode_listener = main.split("state.mode = button.dataset.mode;", 1)[1].split('});', 1)[0]
@@ -171,7 +184,11 @@ check('function thumbnailSamples(' in main and 'thumbnailSampleCache.get(key)' i
 check('document.createDocumentFragment()' in main and 'presetCanvases.set(canvas, entry.state)' in main, 'preset list mounts once and retains thumbnail state')
 setting_changes = main.split('function changeSettings(', 1)[1].split('function setSettingsPage(', 1)[0]
 check('schedulePresetThumbnails();' in setting_changes and "['themeColor', 'presetSize', 'location']" in setting_changes, 'thumbnail refreshes are limited to theme and layout changes')
-check('setTimeout(flushSettings, 80)' in main and "addEventListener('pagehide', flushSettings)" in main, 'settings writes are debounced and flushed on exit')
+check(
+    'setTimeout(flushSettings, 80)' in main
+    and re.search(r"addEventListener\('pagehide',\s*(?:flushSettings\b|\(\)\s*=>\s*\{[^}]*\bflushSettings\(\))", main) is not None,
+    'settings writes are debounced and flushed on exit',
+)
 check('preview.lastPaintKey === key' in main, 'identical playhead frames are not repainted')
 check('Math.max(112, settings.presetSize + 24)' in main, 'horizontal preset panels fit larger cards')
 check("ui.gridX.addEventListener('input'" in main, 'grid X updates during numeric input')
@@ -202,7 +219,7 @@ check("ui.language.addEventListener('change'" in main and 'applyLanguage(setting
 check('renderStatus();' in main and 'updateEaseBuffer();' in main and 'renderPresetList();' in main, 'language refresh covers status, counts, and presets')
 
 jsx = (PANEL / 'jsx' / 'hostscript.jsx').read_text(encoding='utf-8')
-check(re.search(r'var VERSION = "1\.3\.0"', jsx) is not None, 'host script VERSION is 1.3.0')
+check(f'var VERSION = "{VERSION}"' in jsx, f'host script VERSION matches VERSION ({VERSION})')
 for name in ('ping', 'inspect', 'readCurve', 'apply', 'applyPhysics', 'clearBaked', 'exportPresetFile', 'easeCopyCopy', 'easeCopyPaste', 'passthrough', 'stringify', 'beginUndoGroup', 'endUndoGroup', 'setTemporalEaseAtKey', 'setValueAtTime'):
     check(name in jsx, f'host capability: {name}')
 exports = re.search(r'return\s*\{([^}]*)\};\s*\}\(\)\);', jsx)
@@ -246,11 +263,11 @@ check('if (anchor.incoming || anchor.outgoing)' not in main, 'speed drawing does
 check('function openMultiPointDialog' in main and 'function switchToMultiPointValue' in main, 'unsupported modes open a dedicated multi-anchor dialog with a value-view switch')
 check('function statusHealth' in main and 'ui.healthDot.dataset.state' in main and 'ui.statusText.textContent' in main, 'Velo health color and status text have independent state mappings')
 
-css = (PANEL / 'css' / 'style.css').read_text(encoding='utf-8')
 check('.color-picker-backdrop' in css and 'z-index: 1400' in css, 'color picker is a top-level interactive dialog')
 check('.anchor-snap-hint' in css and '.app-container.anchor-expanded' in css, 'snap feedback and expanded editor styles exist')
-for token in ('#323232', '#222222', '#4a4a4a', '#0078d4', '#2a2a2a'):
+for token in ('#323232', '#222222', '#4a4a4a', '#2a2a2a'):
     check(token in css, f'visual token: {token}')
+check('--accent-legacy' not in css and '#0078d4' not in css, 'dead legacy accent token (--accent-legacy / #0078d4) is absent from style.css')
 check('border-radius: 4px' in css, 'rounded controls exist')
 check('border-radius: 8px' in css, 'rounded settings panel exists')
 check('prefers-reduced-motion' in css, 'reduced motion is respected')

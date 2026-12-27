@@ -1,120 +1,170 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="260" viewBox="0 0 1280 260" role="img" aria-labelledby="veloFeatTitle veloFeatDesc">
-  <title id="veloFeatTitle">Velo feature pillars</title>
-  <desc id="veloFeatDesc">Four illustrated pillars: Native Bezier and Multi-Anchor editing; Physics Elastic and Bounce with sparse keyframes; Value and Speed dual view with Curve Read; EaseCopy and a four-language interface.</desc>
-  <defs>
-    <linearGradient id="featGround" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1b1d21"/>
-      <stop offset="1" stop-color="#23262b"/>
-    </linearGradient>
-    <pattern id="featGrid" width="40" height="40" patternUnits="userSpaceOnUse">
-      <path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-opacity="0.03" stroke-width="1"/>
-    </pattern>
-    <filter id="featGlow" x="-30%" y="-60%" width="160%" height="220%">
-      <feGaussianBlur stdDeviation="3.5" result="blur"/>
-      <feMerge>
-        <feMergeNode in="blur"/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
-    </filter>
-  </defs>
+  <title id="veloFeatTitle">Velo v1.4.0 feature overview</title>
+  <desc id="veloFeatDesc">Eight-card feature grid for Velo v1.4.0: Bezier and multi-anchor editing, Speed view, Elastic and Bounce sparse physics keyframes, four easing modes with overshoot, EaseCopy, live preview with single-step undo, four-locale interface, and offline macOS and Windows installer.</desc>
 
-  <!-- Explicit dark rounded ground for GitHub light and dark themes -->
-  <rect width="1280" height="260" rx="20" fill="url(#featGround)"/>
-  <rect width="1280" height="260" rx="20" fill="url(#featGrid)"/>
-  <rect x="0.5" y="0.5" width="1279" height="259" rx="19.5" fill="none" stroke="#ffffff" stroke-opacity="0.08"/>
+  <!-- Theme-independent dark card ground (#222222 + 1px 7% hairline) -->
+  <rect x="0.5" y="0.5" width="1279" height="259" rx="16" fill="#222222" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1"/>
 
-  <!-- Card surfaces -->
-  <g fill="#ffffff" fill-opacity="0.032" stroke="#ffffff" stroke-opacity="0.075">
-    <rect x="28" y="28" width="288" height="204" rx="14"/>
-    <rect x="340" y="28" width="288" height="204" rx="14"/>
-    <rect x="652" y="28" width="288" height="204" rx="14"/>
-    <rect x="964" y="28" width="288" height="204" rx="14"/>
+  <!-- 4x2 card surfaces (#2a2a2a + 1px 7% hairline) -->
+  <g fill="#2a2a2a" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1">
+    <rect x="16.5" y="16.5" width="302" height="107" rx="8"/>
+    <rect x="331.5" y="16.5" width="302" height="107" rx="8"/>
+    <rect x="646.5" y="16.5" width="302" height="107" rx="8"/>
+    <rect x="961.5" y="16.5" width="302" height="107" rx="8"/>
+    <rect x="16.5" y="136.5" width="302" height="107" rx="8"/>
+    <rect x="331.5" y="136.5" width="302" height="107" rx="8"/>
+    <rect x="646.5" y="136.5" width="302" height="107" rx="8"/>
+    <rect x="961.5" y="136.5" width="302" height="107" rx="8"/>
   </g>
 
-  <!-- 1. Native Bezier & Multi-Anchor (center x = 172) -->
+  <!-- Icon badge frames (#323232) -->
+  <g fill="#323232" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1">
+    <rect x="30.5" y="29.5" width="28" height="28" rx="6"/>
+    <rect x="345.5" y="29.5" width="28" height="28" rx="6"/>
+    <rect x="660.5" y="29.5" width="28" height="28" rx="6"/>
+    <rect x="975.5" y="29.5" width="28" height="28" rx="6"/>
+    <rect x="30.5" y="149.5" width="28" height="28" rx="6"/>
+    <rect x="345.5" y="149.5" width="28" height="28" rx="6"/>
+    <rect x="660.5" y="149.5" width="28" height="28" rx="6"/>
+    <rect x="975.5" y="149.5" width="28" height="28" rx="6"/>
+  </g>
+
+  <!-- Icon 1: Bezier & Multi-Anchor -->
   <g>
-    <path d="M112 114 H232" stroke="#ffffff" stroke-opacity="0.08"/>
-    <g stroke="#d4d6da" stroke-opacity="0.5" stroke-width="1.25">
-      <path d="M118 114 L140 114"/>
-      <path d="M148 106 L196 62"/>
-      <path d="M204 56 L226 56"/>
-    </g>
-    <path d="M118 114 C140 114 148 106 172 84 C196 62 204 56 226 56" fill="none" stroke="#4a90e2" stroke-width="2.75" stroke-linecap="round" filter="url(#featGlow)"/>
-    <g fill="#1d2024" stroke="#f3f3f1" stroke-width="1.5">
-      <circle cx="140" cy="114" r="3.2"/>
-      <circle cx="148" cy="106" r="3.2"/>
-      <circle cx="196" cy="62" r="3.2"/>
-      <circle cx="204" cy="56" r="3.2"/>
-    </g>
-    <g fill="#f3f3f1">
-      <rect x="114.5" y="110.5" width="7" height="7" rx="1.5"/>
-      <rect x="222.5" y="52.5" width="7" height="7" rx="1.5"/>
-    </g>
-    <circle cx="172" cy="84" r="4.75" fill="#4a90e2" stroke="#ffffff" stroke-width="1.75"/>
+    <path d="M35.5 50.5 H53.5" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1"/>
+    <path d="M35.5 49.5 H39.5 M49.5 36.5 H53.5" stroke="#b4b4b4" stroke-opacity="0.6" stroke-width="1"/>
+    <path d="M35.5 49.5 C39.5 49.5 41.5 45.5 44.5 42.5 C47.5 39.5 49.5 36.5 53.5 36.5" fill="none" stroke="#4a90e2" stroke-width="1.75" stroke-linecap="round"/>
+    <circle cx="39.5" cy="49.5" r="1.6" fill="#323232" stroke="#dcdcdc" stroke-width="1.2"/>
+    <circle cx="49.5" cy="36.5" r="1.6" fill="#323232" stroke="#dcdcdc" stroke-width="1.2"/>
+    <rect x="33.7" y="47.7" width="3.6" height="3.6" rx="0.6" fill="#ededed"/>
+    <rect x="42.7" y="40.7" width="3.6" height="3.6" rx="0.6" fill="#4a90e2" stroke="#ffffff" stroke-width="0.8"/>
+    <rect x="51.7" y="34.7" width="3.6" height="3.6" rx="0.6" fill="#ededed"/>
   </g>
 
-  <!-- 2. Physics Elastic & Bounce — Sparse Keys (center x = 484) -->
+  <!-- Icon 2: Speed View -->
   <g>
-    <path d="M424 114 H544" stroke="#ffffff" stroke-opacity="0.1"/>
-    <!-- Faint damped elastic oscillation settling to rest -->
-    <path d="M430 78 C442 52 454 104 466 78 C476 58 488 96 500 78 C508 66 518 88 528 78 C533 73 536 80 538 78" fill="none" stroke="#6fb0f7" stroke-opacity="0.5" stroke-width="1.75" stroke-linecap="round"/>
-    <!-- Damped bounce arcs -->
-    <path d="M430 114 Q448 56 466 114 Q480 76 494 114 Q504 92 514 114 Q521 103 528 114" fill="none" stroke="#4a90e2" stroke-width="2.75" stroke-linecap="round" filter="url(#featGlow)"/>
-    <!-- Sparse keyframe markers -->
-    <g fill="#f3f3f1">
-      <path d="M430 109.5 L433.5 114 L430 118.5 L426.5 114 Z"/>
-      <path d="M466 109.5 L469.5 114 L466 118.5 L462.5 114 Z"/>
-      <path d="M494 109.5 L497.5 114 L494 118.5 L490.5 114 Z"/>
-      <path d="M514 110.5 L516.5 114 L514 117.5 L511.5 114 Z"/>
-      <path d="M528 110.5 L530.5 114 L528 117.5 L525.5 114 Z"/>
-    </g>
+    <path d="M349.5 50.5 H369.5" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1" stroke-dasharray="2 2"/>
+    <path d="M350.5 50.5 C354.5 50.5 355.5 42 359.5 42 C363.5 42 364.5 50.5 368.5 50.5" fill="none" stroke="#4a6478" stroke-width="1.5" stroke-dasharray="2.5 2" stroke-linecap="round"/>
+    <path d="M350.5 50.5 C355.5 50.5 357.5 36.5 368.5 36.5" fill="none" stroke="#4a90e2" stroke-width="1.75" stroke-linecap="round"/>
+    <rect x="348.8" y="48.8" width="3.4" height="3.4" rx="0.6" fill="#ededed"/>
+    <rect x="366.8" y="34.8" width="3.4" height="3.4" rx="0.6" fill="#ededed"/>
   </g>
 
-  <!-- 3. Value / Speed Dual View + Curve Read (center x = 796) -->
+  <!-- Icon 3: Sparse Physics Keys -->
   <g>
-    <!-- Curve Read: incoming AE keyframes -->
-    <g fill="#9cc8fb">
-      <path d="M782 44.5 L785 48 L782 51.5 L779 48 Z"/>
-      <path d="M810 44.5 L813 48 L810 51.5 L807 48 Z"/>
-    </g>
-    <path d="M796 43 V54 M792.5 50.5 L796 54.5 L799.5 50.5" fill="none" stroke="#9cc8fb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-    <!-- Zero-speed line and true derivative -->
-    <path d="M740 100 H852" stroke="#ffffff" stroke-opacity="0.09" stroke-dasharray="3 4"/>
-    <path d="M742 100 C766 100 776 68 797 68 C818 68 828 100 852 100" fill="none" stroke="#4a6478" stroke-width="2" stroke-dasharray="4.5 3.5" stroke-linecap="round"/>
-    <!-- Value curve -->
-    <path d="M742 114 C772 114 784 60 852 60" fill="none" stroke="#4a90e2" stroke-width="2.75" stroke-linecap="round" filter="url(#featGlow)"/>
-    <g fill="#f3f3f1">
-      <rect x="738.5" y="110.5" width="7" height="7" rx="1.5"/>
-      <rect x="848.5" y="56.5" width="7" height="7" rx="1.5"/>
+    <path d="M664.5 50.5 H684.5" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1"/>
+    <path d="M665.5 50.5 Q670 34.5 674.5 50.5 Q678 40.5 681.5 50.5 Q683 46.5 684.5 50.5" fill="none" stroke="#4a90e2" stroke-width="1.75" stroke-linecap="round"/>
+    <g fill="#55c98a">
+      <path d="M665.5 48.2 L667.8 50.5 L665.5 52.8 L663.2 50.5 Z"/>
+      <path d="M674.5 48.2 L676.8 50.5 L674.5 52.8 L672.2 50.5 Z"/>
+      <path d="M681.5 48.4 L683.6 50.5 L681.5 52.6 L679.4 50.5 Z"/>
     </g>
   </g>
 
-  <!-- 4. EaseCopy & 4-Language UI (center x = 1108) -->
+  <!-- Icon 4: 4 Modes + Overshoot -->
   <g>
-    <rect x="1062" y="46" width="60" height="38" rx="7" fill="#ffffff" fill-opacity="0.04" stroke="#ffffff" stroke-opacity="0.16"/>
-    <path d="M1070 77 C1082 77 1088 53 1114 53" fill="none" stroke="#4a6478" stroke-width="2" stroke-linecap="round"/>
-    <path d="M1127 52 H1143 M1138.5 47.5 L1143.5 52 L1138.5 56.5" fill="none" stroke="#9cc8fb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-    <rect x="1090" y="58" width="60" height="38" rx="7" fill="#1d2024" stroke="#4a90e2" stroke-opacity="0.7"/>
-    <path d="M1098 89 C1110 89 1116 65 1142 65" fill="none" stroke="#4a90e2" stroke-width="2.5" stroke-linecap="round" filter="url(#featGlow)"/>
-    <text x="1108" y="116" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans', 'Apple SD Gothic Neo', sans-serif" font-size="10.5" font-weight="600" letter-spacing="1.2" fill="#8f97a3">EN · 中文 · 日本語 · 한국어</text>
+    <path d="M979.5 41.5 H999.5" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1" stroke-dasharray="2.5 2"/>
+    <path d="M979.5 50.5 H999.5" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1" stroke-dasharray="2.5 2"/>
+    <path d="M980.5 50.5 C986.5 50.5 987.5 35.5 992.5 35.5 C995.5 35.5 996.5 41.5 998.5 41.5" fill="none" stroke="#4a90e2" stroke-width="1.75" stroke-linecap="round"/>
+    <circle cx="992.5" cy="35.5" r="2" fill="#e6b85c"/>
+    <rect x="978.8" y="48.8" width="3.4" height="3.4" rx="0.6" fill="#ededed"/>
+    <rect x="996.8" y="39.8" width="3.4" height="3.4" rx="0.6" fill="#ededed"/>
   </g>
 
-  <!-- Titles and descriptions -->
-  <g text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif">
-    <text x="172" y="152" fill="#f3f4f6" font-size="15.5" font-weight="650">Native Bezier &amp; Multi-Anchor</text>
-    <text x="172" y="176" fill="#9aa3af" font-size="12">Shape-preserving insert, delete</text>
-    <text x="172" y="195" fill="#9aa3af" font-size="12">and tangent-continuous smooth</text>
+  <!-- Icon 5: EaseCopy -->
+  <g>
+    <rect x="32.5" y="156.5" width="8" height="14" rx="2" fill="#222222" stroke="#4a90e2" stroke-opacity="0.7" stroke-width="1"/>
+    <path d="M34 167.5 C35.5 167.5 36.5 159.5 39 159.5" fill="none" stroke="#4a90e2" stroke-width="1.4" stroke-linecap="round"/>
+    <g fill="none" stroke="#8ec0f8" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M42.5 161 H46.5 M45 159.5 L46.8 161 L45 162.5"/>
+      <path d="M42.5 166 H46.5 M45 164.5 L46.8 166 L45 167.5"/>
+    </g>
+    <rect x="48.5" y="156.5" width="8" height="14" rx="2" fill="#4a90e2" fill-opacity="0.18" stroke="#4a90e2" stroke-width="1"/>
+    <path d="M50 167.5 C51.5 167.5 52.5 159.5 55 159.5" fill="none" stroke="#8ec0f8" stroke-width="1.4" stroke-linecap="round"/>
+  </g>
 
-    <text x="484" y="152" fill="#f3f4f6" font-size="15.5" font-weight="650">Physics Elastic &amp; Bounce</text>
-    <text x="484" y="176" fill="#9aa3af" font-size="12">Damped physics curves written</text>
-    <text x="484" y="195" fill="#9aa3af" font-size="12">as sparse, editable keyframes</text>
+  <!-- Icon 6: Live Preview & Single-Step Undo -->
+  <g>
+    <path d="M350.5 170.5 C355.5 170.5 357.5 156.5 367.5 156.5" fill="none" stroke="#4a90e2" stroke-opacity="0.55" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M357.5 154.5 V172.5" stroke="#4a90e2" stroke-width="1.25"/>
+    <circle cx="357.5" cy="163.5" r="2.25" fill="#4a90e2" stroke="#ffffff" stroke-width="1"/>
+    <circle cx="365.5" cy="168.5" r="5" fill="#323232"/>
+    <path d="M368.5 168.5 A3 3 0 1 1 365.5 165.5 M364.2 164.2 L365.7 165.7 L367.2 164.2" fill="none" stroke="#55c98a" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
 
-    <text x="796" y="152" fill="#f3f4f6" font-size="15.5" font-weight="650">Value / Speed &amp; Curve Read</text>
-    <text x="796" y="176" fill="#9aa3af" font-size="12">Edit true derivatives and import</text>
-    <text x="796" y="195" fill="#9aa3af" font-size="12">selected AE keyframes directly</text>
+  <!-- Icon 7: 4-Locale Interface -->
+  <g>
+    <rect x="662.5" y="151.5" width="11" height="11" rx="2" fill="#4a90e2" fill-opacity="0.18" stroke="#4a90e2" stroke-opacity="0.5" stroke-width="0.8"/>
+    <rect x="675.5" y="151.5" width="11" height="11" rx="2" fill="#222222"/>
+    <rect x="662.5" y="164.5" width="11" height="11" rx="2" fill="#222222"/>
+    <rect x="675.5" y="164.5" width="11" height="11" rx="2" fill="#222222"/>
+    <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif" font-size="7.2" font-weight="600" text-anchor="middle">
+      <text x="668" y="159.8" fill="#8ec0f8">EN</text>
+      <text x="681" y="159.8" fill="#ededed">中</text>
+      <text x="668" y="172.8" fill="#b4b4b4">日</text>
+      <text x="681" y="172.8" fill="#b4b4b4">한</text>
+    </g>
+  </g>
 
-    <text x="1108" y="152" fill="#f3f4f6" font-size="15.5" font-weight="650">EaseCopy &amp; 4-Language UI</text>
-    <text x="1108" y="176" fill="#9aa3af" font-size="12">Copy easing or values separately,</text>
-    <text x="1108" y="195" fill="#9aa3af" font-size="12">preserving the target’s other half</text>
+  <!-- Icon 8: One-Click Installer -->
+  <g>
+    <rect x="980.5" y="155.5" width="18" height="15" rx="3" fill="#222222" stroke="#b4b4b4" stroke-opacity="0.5" stroke-width="1.2"/>
+    <path d="M980.5 159.5 H998.5" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1"/>
+    <circle cx="983.5" cy="157.5" r="0.8" fill="#8c8c8c"/>
+    <circle cx="986" cy="157.5" r="0.8" fill="#8c8c8c"/>
+    <path d="M989.5 161.5 V166.8 M987.2 164.6 L989.5 166.9 L991.8 164.6" fill="none" stroke="#4a90e2" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="996.5" cy="168.5" r="4" fill="#323232" stroke="#55c98a" stroke-width="1.2"/>
+    <path d="M994.6 168.5 L995.9 169.8 L998.5 166.9" fill="none" stroke="#55c98a" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Category tags -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" letter-spacing="0.9" fill="#8c8c8c" text-anchor="end">
+    <text x="305" y="47">CURVE</text>
+    <text x="620" y="47">VIEW</text>
+    <text x="935" y="47">PHYSICS</text>
+    <text x="1250" y="47">EASING</text>
+    <text x="305" y="167">TRANSFER</text>
+    <text x="620" y="167">WORKFLOW</text>
+    <text x="935" y="167">LOCALE</text>
+    <text x="1250" y="167">INSTALL</text>
+  </g>
+
+  <!-- Card titles -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="600" fill="#ededed">
+    <text x="70" y="48">Bezier &amp; Multi-Anchor</text>
+    <text x="385" y="48">Speed View</text>
+    <text x="700" y="48">Sparse Physics Keys</text>
+    <text x="1015" y="48">4 Modes + Overshoot</text>
+    <text x="70" y="168">EaseCopy</text>
+    <text x="385" y="168">Live Preview &amp; Undo</text>
+    <text x="700" y="168">4-Locale Interface</text>
+    <text x="1015" y="168">One-Click Installer</text>
+  </g>
+
+  <!-- Card descriptions (legible at ~880px rendered width) -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Apple SD Gothic Neo', 'Malgun Gothic', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" fill="#b4b4b4">
+    <text x="32" y="81">Shape-preserving insert, delete &amp; smooth</text>
+    <text x="32" y="101">with continuous tangent handles</text>
+
+    <text x="347" y="81">Edit true speed derivatives (dV/dt) beside</text>
+    <text x="347" y="101">the value curve with live readouts</text>
+
+    <text x="662" y="81">Elastic &amp; Bounce written as sparse, editable</text>
+    <text x="662" y="101">AE keyframes at motion turning points</text>
+
+    <text x="977" y="81">Linear, Attack, Return &amp; Yoyo modes</text>
+    <text x="977" y="101">with controlled overshoot past 0% / 100%</text>
+
+    <text x="32" y="201">Copy &amp; paste easing or values separately,</text>
+    <text x="32" y="221">preserving the target’s other attribute</text>
+
+    <text x="347" y="201">Scrub motion live in-panel; every apply</text>
+    <text x="347" y="221">or paste reverts in one AE undo step</text>
+
+    <text x="662" y="201">English, 中文, 日本語 &amp; 한국어 UI</text>
+    <text x="662" y="221">with reusable presets &amp; offline guides</text>
+
+    <text x="977" y="201">Offline macOS &amp; Windows installer with</text>
+    <text x="977" y="221">SHA-256 verify, backup &amp; rollback</text>
   </g>
 </svg>

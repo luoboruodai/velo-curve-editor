@@ -1,139 +1,163 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="veloBannerTitle veloBannerDesc">
-  <title id="veloBannerTitle">Velo — Curve Editor for After Effects &amp; TouchDesigner</title>
-  <desc id="veloBannerDesc">Original brand illustration showing an editable multi-anchor cubic Bezier value curve with visible tangent handles and a faint speed derivative curve on a dark After Effects-style panel. Not a host screenshot.</desc>
+  <title id="veloBannerTitle">Velo v1.4.0 — Curve Editor for After Effects &amp; TouchDesigner</title>
+  <desc id="veloBannerDesc">Product banner for Velo v1.4.0 showing a multi-anchor cubic Bezier curve with solid square anchors, hollow circular tangent handles, dashed 0% and 100% reference baselines, a subtle overshoot arc above 100%, and a synchronized speed derivative on a dark AE-native panel.</desc>
   <defs>
-    <linearGradient id="veloGround" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1b1d21"/>
-      <stop offset="1" stop-color="#23262b"/>
-    </linearGradient>
-    <linearGradient id="veloStage" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#17191c"/>
-      <stop offset="1" stop-color="#1d2024"/>
-    </linearGradient>
-    <radialGradient id="veloAmbient" cx="0.74" cy="0.5" r="0.46">
-      <stop offset="0" stop-color="#4a90e2" stop-opacity="0.18"/>
-      <stop offset="0.6" stop-color="#4a90e2" stop-opacity="0.05"/>
-      <stop offset="1" stop-color="#4a90e2" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="veloCurveStroke" x1="0" y1="1" x2="1" y2="0">
-      <stop offset="0" stop-color="#3a7fd0"/>
-      <stop offset="0.55" stop-color="#4a90e2"/>
-      <stop offset="1" stop-color="#6fb0f7"/>
-    </linearGradient>
-    <linearGradient id="veloCurveFill" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#4a90e2" stop-opacity="0.16"/>
-      <stop offset="1" stop-color="#4a90e2" stop-opacity="0"/>
-    </linearGradient>
-    <pattern id="veloGrid" width="40" height="40" patternUnits="userSpaceOnUse">
-      <path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-opacity="0.045" stroke-width="1"/>
-    </pattern>
     <clipPath id="veloStageClip">
-      <rect x="632" y="40" width="584" height="240" rx="14"/>
+      <rect x="585" y="64" width="646" height="203"/>
     </clipPath>
-    <filter id="veloGlow" x="-25%" y="-60%" width="150%" height="220%">
-      <feGaussianBlur stdDeviation="6" result="blur"/>
-      <feMerge>
-        <feMergeNode in="blur"/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
-    </filter>
-    <filter id="veloDotGlow" x="-150%" y="-150%" width="400%" height="400%">
-      <feGaussianBlur stdDeviation="4" result="dotBlur"/>
-      <feMerge>
-        <feMergeNode in="dotBlur"/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
-    </filter>
+    <pattern id="veloGrid" width="48" height="32" patternUnits="userSpaceOnUse" x="633" y="64">
+      <path d="M48 0H0V32" fill="none" stroke="#ffffff" stroke-opacity="0.035" stroke-width="1"/>
+    </pattern>
   </defs>
 
-  <!-- Explicit dark rounded ground so the banner reads intentionally on GitHub light and dark themes -->
-  <rect width="1280" height="320" rx="20" fill="url(#veloGround)"/>
-  <rect width="1280" height="320" rx="20" fill="url(#veloAmbient)"/>
-  <rect x="0.5" y="0.5" width="1279" height="319" rx="19.5" fill="none" stroke="#ffffff" stroke-opacity="0.08"/>
+  <!-- Theme-independent dark card ground (#222222 panel surface + 1px 7% hairline) -->
+  <rect x="0.5" y="0.5" width="1279" height="319" rx="16" fill="#222222" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1"/>
 
-  <!-- Left: eyebrow, wordmark, tagline, capability chips -->
-  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif">
-    <circle cx="72" cy="66" r="4" fill="#55c98a"/>
-    <text x="86" y="71" fill="#8f97a3" font-size="12.5" font-weight="600" letter-spacing="2.2">LOCAL-FIRST MOTION CURVES</text>
+  <!-- Left: typographic lockup, v1.4.0 pill, capability chips -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+    <!-- Version pill + status eyebrow -->
+    <rect x="48.5" y="44.5" width="79" height="23" rx="11.5" fill="#4a90e2" fill-opacity="0.14" stroke="#4a90e2" stroke-opacity="0.45" stroke-width="1"/>
+    <circle cx="62" cy="56" r="3" fill="#4a90e2"/>
+    <text x="72" y="60.5" fill="#8ec0f8" font-size="12" font-weight="600" letter-spacing="0.3" style="font-variant-numeric:tabular-nums">v1.4.0</text>
 
-    <text x="66" y="154" fill="#f4f6f9" font-size="88" font-weight="700" letter-spacing="-3.5">Velo</text>
-    <path d="M262 148 C282 148 292 114 326 114" fill="none" stroke="url(#veloCurveStroke)" stroke-width="5" stroke-linecap="round" filter="url(#veloGlow)"/>
-    <circle cx="262" cy="148" r="4" fill="#1b1d21" stroke="#f4f6f9" stroke-width="2"/>
-    <circle cx="326" cy="114" r="4" fill="#1b1d21" stroke="#f4f6f9" stroke-width="2"/>
+    <circle cx="144" cy="56" r="3" fill="#55c98a"/>
+    <text x="154" y="60.5" fill="#8c8c8c" font-size="11.5" font-weight="600" letter-spacing="1.5">LOCAL-FIRST · OFFLINE</text>
 
-    <text x="70" y="196" fill="#c9cfd8" font-size="21" font-weight="500" letter-spacing="0.1">Curve Editor for After Effects &amp; TouchDesigner</text>
-
-    <g font-size="12.5" font-weight="600" letter-spacing="0.6" fill="#aab3bf">
-      <rect x="70" y="226" width="76" height="28" rx="6" fill="#ffffff" fill-opacity="0.045" stroke="#ffffff" stroke-opacity="0.09"/>
-      <text x="108" y="244.5" text-anchor="middle">Bezier</text>
-
-      <rect x="154" y="226" width="78" height="28" rx="6" fill="#ffffff" fill-opacity="0.045" stroke="#ffffff" stroke-opacity="0.09"/>
-      <text x="193" y="244.5" text-anchor="middle">Elastic</text>
-
-      <rect x="240" y="226" width="80" height="28" rx="6" fill="#ffffff" fill-opacity="0.045" stroke="#ffffff" stroke-opacity="0.09"/>
-      <text x="280" y="244.5" text-anchor="middle">Bounce</text>
-
-      <rect x="328" y="226" width="98" height="28" rx="6" fill="#4a90e2" fill-opacity="0.14" stroke="#4a90e2" stroke-opacity="0.42"/>
-      <text x="377" y="244.5" text-anchor="middle" fill="#9cc8fb">EaseCopy</text>
-
-      <rect x="434" y="226" width="128" height="28" rx="6" fill="#ffffff" fill-opacity="0.045" stroke="#ffffff" stroke-opacity="0.09"/>
-      <text x="498" y="244.5" text-anchor="middle">4-Language UI</text>
+    <!-- Wordmark + geometric curve mark -->
+    <text x="46" y="150" fill="#f2f2f2" font-size="78" font-weight="700" letter-spacing="-2.8">Velo</text>
+    <g>
+      <path d="M216 142 L234 142 M252 108 L274 108" fill="none" stroke="#b4b4b4" stroke-opacity="0.55" stroke-width="1.25"/>
+      <path d="M216 142 C234 142 252 108 274 108" fill="none" stroke="#4a90e2" stroke-width="3.5" stroke-linecap="round"/>
+      <circle cx="234" cy="142" r="3.25" fill="#222222" stroke="#dcdcdc" stroke-width="1.5"/>
+      <circle cx="252" cy="108" r="3.25" fill="#222222" stroke="#dcdcdc" stroke-width="1.5"/>
+      <rect x="212.5" y="138.5" width="7" height="7" rx="1" fill="#ededed"/>
+      <rect x="270.5" y="104.5" width="7" height="7" rx="1" fill="#ededed"/>
     </g>
+
+    <!-- Subtitle -->
+    <text x="48" y="186" fill="#b4b4b4" font-size="19" font-weight="500" letter-spacing="0.1">Curve Editor for After Effects &amp; TouchDesigner</text>
+
+    <!-- Hairline divider aligned to chip row -->
+    <path d="M48 207 H506" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1"/>
+
+    <!-- Capability chips -->
+    <g font-size="12" font-weight="500" fill="#dcdcdc">
+      <rect x="48.5" y="223.5" width="105" height="26" rx="5" fill="#2a2a2a" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1"/>
+      <text x="101" y="240.5" text-anchor="middle">Bezier &amp; Speed</text>
+
+      <rect x="161.5" y="223.5" width="113" height="26" rx="5" fill="#2a2a2a" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1"/>
+      <text x="218" y="240.5" text-anchor="middle">Elastic · Bounce</text>
+
+      <rect x="282.5" y="223.5" width="137" height="26" rx="5" fill="#4a90e2" fill-opacity="0.14" stroke="#4a90e2" stroke-opacity="0.42" stroke-width="1"/>
+      <text x="351" y="240.5" text-anchor="middle" fill="#8ec0f8" font-weight="600">4 Modes + Overshoot</text>
+
+      <rect x="427.5" y="223.5" width="79" height="26" rx="5" fill="#2a2a2a" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1"/>
+      <text x="467" y="240.5" text-anchor="middle">EaseCopy</text>
+    </g>
+
+    <!-- High-density spec footer -->
+    <text x="48" y="275" fill="#8c8c8c" font-size="11.5" font-weight="500" letter-spacing="0.2" style="font-variant-numeric:tabular-nums">macOS &amp; Windows installer  ·  4-locale UI  ·  Single-step AE undo</text>
   </g>
 
-  <!-- Right: AE-native graph stage with value curve, true derivative and visible handles -->
-  <g>
-    <rect x="632" y="40" width="584" height="240" rx="14" fill="url(#veloStage)" stroke="#ffffff" stroke-opacity="0.07"/>
+  <!-- Right: AE-native curve editor stage -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+    <!-- Stage frame (#2a2a2a) -->
+    <rect x="584.5" y="32.5" width="647" height="255" rx="10" fill="#2a2a2a" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1"/>
+
+    <!-- Stage toolbar (#323232) -->
+    <path d="M585 42.5 A10 10 0 0 1 595 32.5 H1221 A10 10 0 0 1 1231 42.5 V63.5 H585 Z" fill="#323232"/>
+    <path d="M585 63.5 H1231" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1"/>
+
+    <!-- View switch -->
+    <rect x="596.5" y="39.5" width="52" height="18" rx="4" fill="#4a90e2"/>
+    <text x="622.5" y="52" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="600">Value</text>
+    <rect x="652.5" y="39.5" width="52" height="18" rx="4" fill="#3c3c3c" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1"/>
+    <text x="678.5" y="52" text-anchor="middle" fill="#b4b4b4" font-size="10.5" font-weight="500">Speed</text>
+
+    <!-- Mode indicator -->
+    <text x="716" y="52" fill="#8c8c8c" font-size="11" font-weight="500">Attack · Overshoot</text>
+
+    <!-- Tabular telemetry readout at 100% crossing playhead -->
+    <text x="1218" y="52" text-anchor="end" font-size="11" font-weight="500" fill="#8c8c8c" style="font-variant-numeric:tabular-nums">t <tspan fill="#dcdcdc">0.55</tspan>   v <tspan fill="#8ec0f8">1.00</tspan>   dV/dt <tspan fill="#dcdcdc">2.06</tspan></text>
+
+    <!-- Graph canvas (#222222) -->
     <g clip-path="url(#veloStageClip)">
-      <rect x="632" y="40" width="584" height="240" fill="url(#veloGrid)"/>
-      <!-- Zero-speed reference line -->
-      <path d="M632 212 H1216" stroke="#ffffff" stroke-opacity="0.07" stroke-dasharray="4 6"/>
-      <!-- Baseline and top guide -->
-      <path d="M664 244 H1184" stroke="#ffffff" stroke-opacity="0.11"/>
-      <path d="M664 76 H1184" stroke="#ffffff" stroke-opacity="0.06"/>
+      <rect x="585" y="64" width="646" height="203" fill="#222222"/>
+      <rect x="585" y="64" width="646" height="203" fill="url(#veloGrid)"/>
 
-      <!-- Soft area under the value curve -->
-      <path d="M684 244 C774 244 800 232 856 166 C912 100 964 76 1164 76 L1164 244 Z" fill="url(#veloCurveFill)"/>
+      <!-- Left axis gutter divider -->
+      <path d="M632.5 64 V267" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1"/>
 
-      <!-- Faint true-derivative speed curve behind the value curve (zero at flat ends, peak at steepest span) -->
-      <path d="M684 212 C762 212 798 118 856 118 C914 118 1024 212 1164 212" fill="none" stroke="#4a6478" stroke-width="2.25" stroke-opacity="0.9" stroke-dasharray="6 5" stroke-linecap="round"/>
+      <!-- Dashed 100% and 0% reference baselines -->
+      <path d="M633 116 H1231" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1" stroke-dasharray="5 4"/>
+      <path d="M633 244 H1231" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1" stroke-dasharray="5 4"/>
 
-      <!-- Glowing multi-anchor cubic Bezier value curve -->
-      <path d="M684 244 C774 244 800 232 856 166 C912 100 964 76 1164 76" fill="none" stroke="url(#veloCurveStroke)" stroke-width="4.5" stroke-linecap="round" filter="url(#veloGlow)"/>
+      <!-- Subtle overshoot zone above 100% baseline (exact de Casteljau sub-curve from y=116 crossing) -->
+      <path d="M948.43 116 C973.36 103.7 997.07 97 1024 97 C1076 97 1128 116 1192 116 Z" fill="#e6b85c" fill-opacity="0.08"/>
 
-      <!-- Preview playhead on the second span -->
-      <path d="M943 101 V244" stroke="#4a90e2" stroke-opacity="0.32" stroke-dasharray="3 5"/>
-      <circle cx="943" cy="101" r="5" fill="#eaf3ff" stroke="#4a90e2" stroke-width="2.5" filter="url(#veloDotGlow)"/>
+      <!-- Flat 6% accent underfill beneath value curve -->
+      <path d="M656 244 C736 244 812 206 872 164 C932 122 972 97 1024 97 C1076 97 1128 116 1192 116 L1192 244 Z" fill="#4a90e2" fill-opacity="0.06"/>
 
-      <!-- Tangent handle lines -->
-      <g stroke="#d4d6da" stroke-opacity="0.55" stroke-width="1.5">
-        <path d="M684 244 L774 244"/>
-        <path d="M800 232 L912 100"/>
-        <path d="M964 76 L1164 76"/>
+      <!-- Synchronized speed derivative (dV/dt) -->
+      <path d="M656 244 C726 244 796 192 872 192 C944 192 976 244 1024 244 C1072 244 1120 257 1192 244" fill="none" stroke="#4a6478" stroke-width="1.75" stroke-dasharray="5 4" stroke-linecap="round"/>
+
+      <!-- Tangent handle stems -->
+      <g fill="none" stroke="#b4b4b4" stroke-opacity="0.55" stroke-width="1.25">
+        <path d="M656 244 L736 244"/>
+        <path d="M812 206 L932 122"/>
+        <path d="M972 97 L1076 97"/>
+        <path d="M1128 116 L1192 116"/>
       </g>
 
-      <!-- Handle knobs -->
-      <g fill="#1d2024" stroke="#f3f3f1" stroke-width="2">
-        <circle cx="774" cy="244" r="5"/>
-        <circle cx="800" cy="232" r="5"/>
-        <circle cx="912" cy="100" r="5"/>
-        <circle cx="964" cy="76" r="5"/>
+      <!-- Multi-anchor cubic Bezier value curve with subtle overshoot arc -->
+      <path d="M656 244 C736 244 812 206 872 164 C932 122 972 97 1024 97 C1076 97 1128 116 1192 116" fill="none" stroke="#4a90e2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+      <!-- Preview playhead at exact 100% baseline crossing -->
+      <path d="M948.5 68 V262" stroke="#4a90e2" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="3 3"/>
+      <path d="M944.5 65 H952.5 L948.5 70 Z" fill="#4a90e2"/>
+      <circle cx="948.5" cy="116" r="4.25" fill="#4a90e2" stroke="#ffffff" stroke-width="1.5"/>
+
+      <!-- Hollow circular tangent handles -->
+      <g fill="#222222" stroke="#dcdcdc" stroke-width="1.75">
+        <circle cx="736" cy="244" r="4"/>
+        <circle cx="812" cy="206" r="4"/>
+        <circle cx="932" cy="122" r="4"/>
+        <circle cx="972" cy="97" r="4"/>
+        <circle cx="1076" cy="97" r="4"/>
+        <circle cx="1128" cy="116" r="4"/>
       </g>
 
-      <!-- Anchors: endpoint squares and interior smooth anchor -->
-      <g fill="#f3f3f1">
-        <rect x="679" y="239" width="10" height="10" rx="2"/>
-        <rect x="1159" y="71" width="10" height="10" rx="2"/>
-      </g>
-      <circle cx="856" cy="166" r="6.5" fill="#4a90e2" stroke="#ffffff" stroke-width="2.25"/>
+      <!-- Solid square anchors -->
+      <rect x="651.5" y="239.5" width="9" height="9" rx="1.5" fill="#ededed"/>
+      <rect x="867.5" y="159.5" width="9" height="9" rx="1.5" fill="#4a90e2" stroke="#ffffff" stroke-width="1.5"/>
+      <rect x="1019.5" y="92.5" width="9" height="9" rx="1.5" fill="#ededed" stroke="#e6b85c" stroke-width="1.5"/>
+      <rect x="1187.5" y="111.5" width="9" height="9" rx="1.5" fill="#ededed"/>
     </g>
 
-    <!-- Stage corner labels -->
-    <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" letter-spacing="1.2">
-      <text x="652" y="61" fill="#9cc8fb">VALUE</text>
-      <text x="1196" y="61" text-anchor="end" fill="#66707d">SPEED · dV/dt</text>
-      <text x="652" y="266" fill="#5f6875" letter-spacing="0.4">0</text>
-      <text x="1196" y="266" text-anchor="end" fill="#5f6875" letter-spacing="0.4">t</text>
+    <!-- Axis labels, overshoot callout & legend -->
+    <g font-size="10.5" font-weight="500" style="font-variant-numeric:tabular-nums">
+      <text x="622" y="120" text-anchor="end" fill="#8c8c8c">100%</text>
+      <text x="622" y="248" text-anchor="end" fill="#8c8c8c">0%</text>
+      <text x="1024" y="85" text-anchor="middle" fill="#e6b85c" font-size="10" font-weight="600">+15%</text>
     </g>
+
+    <g font-size="9.5" font-weight="500" text-anchor="middle" fill="#6e6e6e" style="font-variant-numeric:tabular-nums">
+      <text x="656" y="261">0.00</text>
+      <text x="924" y="261">0.50</text>
+      <text x="1192" y="261">1.00</text>
+    </g>
+
+    <g font-size="10.5" font-weight="500" fill="#8c8c8c">
+      <path d="M1074 78 H1090" stroke="#4a90e2" stroke-width="2.25" stroke-linecap="round"/>
+      <text x="1096" y="81.5">Value</text>
+      <path d="M1134 78 H1150" stroke="#4a6478" stroke-width="1.75" stroke-dasharray="4 3" stroke-linecap="round"/>
+      <text x="1156" y="81.5">Speed</text>
+    </g>
+
+    <!-- Stage status bar (#2a2a2a) -->
+    <path d="M585 267.5 H1231" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1"/>
+    <circle cx="598" cy="278" r="2.75" fill="#55c98a"/>
+    <text x="607" y="281.5" fill="#8c8c8c" font-size="10.5" font-weight="500" style="font-variant-numeric:tabular-nums">3 spans · 4 anchors · 1 undo step</text>
+    <text x="1218" y="281.5" text-anchor="end" fill="#8c8c8c" font-size="10.5" font-weight="500">EaseCopy · Sparse physics</text>
   </g>
 </svg>

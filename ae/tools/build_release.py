@@ -144,6 +144,16 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def write_lf(path, text):
+    """Write UTF-8 text with LF endings on every OS.
+
+    Uses Path.open(..., newline='\n') instead of Path.write_text(..., newline='\n')
+    because Path.write_text only accepts `newline` on Python 3.10+.
+    """
+    with path.open('w', encoding='utf-8', newline='\n') as handle:
+        handle.write(text)
+
+
 def build_release(output, allow_dirty=False, source_date_epoch=None):
     version = version_info()
     dirty = dirty_source()
@@ -191,9 +201,9 @@ def build_release(output, allow_dirty=False, source_date_epoch=None):
             'files': [{'path': name, 'bytes': len(entries[name]), 'sha256': sha(entries[name])} for name in sorted(entries)],
         }
         report_path = output.with_suffix('.manifest.json')
-        report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        write_lf(report_path, json.dumps(report, ensure_ascii=False, indent=2) + '\n')
         checksums_path = output.parent / f'VeloAE_v{version}_SHA256SUMS.txt'
-        checksums_path.write_text(f'{digest}  {output.name}\n', encoding='utf-8')
+        write_lf(checksums_path, f'{digest}  {output.name}\n')
         return report
     except Exception:
         candidate.unlink(missing_ok=True)

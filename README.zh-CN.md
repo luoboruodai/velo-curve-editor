@@ -18,19 +18,19 @@
 </p>
 
 <p>
-  <a href="https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.3.0"><strong>下载 v1.3.0</strong></a> ·
+  <a href="https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.4.0"><strong>下载 v1.4.0</strong></a> ·
   <a href="#whats-new">新特性</a> ·
   <a href="#install">安装</a> ·
   <a href="#shortcuts">快捷键</a> ·
   <a href="ae/README.md">AE 完整指南</a> ·
-  <a href="docs/RELEASE_v1.3.0.md">版本说明</a>
+  <a href="docs/RELEASE_v1.4.0.md">版本说明</a>
 </p>
 
 </div>
 
 ---
 
-Velo 是为动效设计师打造的曲线编辑器，让节奏控制回到自己手里。在 **After Effects** 中，它是本地运行的 CEP 面板，提供 Bezier、Elastic、Bounce 三类曲线、多点位编辑、真实导数速度视图、预设库与 EaseCopy；在 **TouchDesigner** 中，它以独立的原生 COMP 提供同一套曲线模型与 257 样本实时 CHOP 输出。
+Velo 是为动效设计师打造的曲线编辑器，让节奏控制回到自己手里。在 **After Effects** 中，它是本地运行的 CEP 面板，提供 Bezier、Elastic、Bounce 与 Overshoot（过冲）曲线、四种缓动模式（Linear／Attack／Return／Yoyo）、多点位编辑、真实导数速度视图、实时预览、预设库与 EaseCopy；在 **TouchDesigner** 中，它以独立的原生 COMP 提供同一套曲线模型与 257 样本实时 CHOP 输出。
 
 ## 界面展示
 
@@ -51,14 +51,14 @@ Velo 是为动效设计师打造的曲线编辑器，让节奏控制回到自己
 
 <a id="whats-new"></a>
 
-## v1.3.0 新特性
+## v1.4.0 新特性
 
-- **物理曲线稀疏关键帧** —— Elastic 与 Bounce 曲线可按运动中的关键转折点写入稀疏、可继续编辑的关键帧，而不是密集的逐帧采样，让时间轴更轻、更好重新调速。
-- **After Effects 写入加固** —— 正确处理时间拉伸与倒放图层；在 AE 定义了属性上下限时将写入值钳制在合法范围内；并对空间切线与 Orientation（方向）属性做安全保护，拒绝不受支持的写入。
-- **清除烘焙（Clear Baked）** —— 一次可撤销的操作即可移除选区内的烘焙关键帧，方便回到干净的手动关键帧状态。
-- **面板细节打磨** —— 新增预览、反向、平滑、应用快捷键；收紧工具栏、状态与通知的交互细节；统一中／英／日／韩四语言文案。
+- **四种缓动模式与 Overshoot** —— 新增 Linear、Attack、Return、Yoyo 四种缓动模式，Overshoot（过冲）升级为与 Bezier、Elastic、Bounce 并列的一等曲线模型。
+- **真正的 In-Out 稀疏物理关键帧** —— In-Out 物理曲线现在写入真正的 In-Out 稀疏关键帧，不再退化为 Out；对同一选区重复应用结果幂等；多段与多属性写入的速度计算准确。
+- **原生多维 Bezier 写入** —— Position、Scale、Anchor Point 与 Color 直接写入 AE 原生关键帧与 Temporal Ease，单段曲线不再被密集烘焙为 25 个关键帧，并完整保留向上过冲。
+- **实时预览与无障碍面板打磨** —— 编辑时实时预览到选中关键帧，单步撤销即可还原；宿主调用期间显示明确的加载状态；全部主题预设满足 WCAG AA 对比度；窄面板布局不再截断控件；补齐键盘与屏幕阅读器语义。
 
-完整改动范围与验证状态见 [v1.3.0 版本说明](docs/RELEASE_v1.3.0.md)与[更新日志](CHANGELOG.md)。
+完整改动范围与验证状态见 [v1.4.0 版本说明](docs/RELEASE_v1.4.0.md)与[更新日志](CHANGELOG.md)。
 
 <a id="features"></a>
 
@@ -70,12 +70,13 @@ Velo 是为动效设计师打造的曲线编辑器，让节奏控制回到自己
 
 | 模块 | 能力 |
 |---|---|
-| **曲线模型** | 编辑 Bezier、Elastic、Bounce，反向曲线，并查看真实导数，而不是与输出无关的装饰速度线。 |
+| **曲线模型** | 编辑 Bezier、Elastic、Bounce 与 Overshoot，搭配 Linear、Attack、Return、Yoyo 四种缓动模式，反向曲线，并查看真实导数，而不是与输出无关的装饰速度线。 |
 | **多点位编辑** | 保形插点（de Casteljau 分割）、在值／速度视图拖动锚点与手柄、切线连续吸附，并可选择普通删除或保形删除。 |
-| **AE 写入与读取** | **读取曲线**导入选中关键帧的时间、数值与原生切线；可表示的多段 Bezier 按可见锚点写入原生关键帧与逐段 Temporal Ease，一次撤销。保形隐藏节点与共享空间负速度使用明确标注的局部采样。 |
+| **AE 写入与读取** | **读取曲线**导入选中关键帧的时间、数值与原生切线；可表示的多段 Bezier（含 Position、Scale、Anchor Point、Color）按可见锚点写入原生关键帧与逐段 Temporal Ease；Elastic／Bounce 默认写入稀疏物理关键帧，全部一次撤销。保形隐藏节点、共享空间负速度及无法满足稀疏规划的短跨度使用明确标注的局部采样。 |
+| **实时预览** | 调整曲线时实时预览到选中关键帧，支持单步撤销，并在 After Effects 响应期间显示明确的加载状态。 |
 | **EaseCopy** | 分别复制缓动或数值，保留目标的另一项属性，支持直通，粘贴可一次撤销。 |
 | **预设** | 22 个内置预设、用户预设、拖拽排序、隐藏内置项，以及通过系统保存对话框导出／导入完整 v2 配置，冲突 ID 自动重映射。 |
-| **界面** | 四语言、四向预设位置、紧凑模式、卡片尺寸与网格调整、面板内取色器、减少动效与可关闭的状态通知。 |
+| **界面** | 四语言、四向预设位置、紧凑模式、卡片尺寸与网格调整、面板内取色器、减少动效、全部主题预设满足 WCAG AA 对比度、窄面板不截断布局、键盘与屏幕阅读器语义，以及可关闭的状态通知。 |
 
 <a id="install"></a>
 
@@ -83,9 +84,9 @@ Velo 是为动效设计师打造的曲线编辑器，让节奏控制回到自己
 
 ### 方式一：离线一键安装器（macOS / Windows）
 
-1. 从 [v1.3.0 发布页](https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.3.0)下载对应系统的安装器：
-   - **macOS：** `VeloInstaller_v1.3.0_macOS.zip` → 解压后打开 `VeloInstaller.app`。
-   - **Windows：** `VeloInstaller_v1.3.0_Windows.exe` → 直接运行。
+1. 从 [v1.4.0 发布页](https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.4.0)下载对应系统的安装器：
+   - **macOS：** `VeloInstaller_v1.4.0_macOS.zip` → 解压后打开 `VeloInstaller.app`。
+   - **Windows：** `VeloInstaller_v1.4.0_Windows.exe` → 直接运行。
 2. 使用同一发布页对应的 `*_SHA256SUMS.txt` 核对文件完整性。
 3. 按提示完成安装，保存工程后**重新启动 After Effects**。
 
@@ -95,7 +96,7 @@ Velo 是为动效设计师打造的曲线编辑器，让节奏控制回到自己
 
 ### 方式二：手动复制 CEP 面板
 
-1. 从 [v1.3.0 发布页](https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.3.0)下载 **`VeloAE_v1.3.0_macOS_Windows.zip`**（这是可安装面板附件，不是 GitHub 自动生成的 *Source code* 源码包），并用 `VeloAE_v1.3.0_SHA256SUMS.txt` 核对。
+1. 从 [v1.4.0 发布页](https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.4.0)下载 **`VeloAE_v1.4.0_macOS_Windows.zip`**（这是可安装面板附件，不是 GitHub 自动生成的 *Source code* 源码包），并用 `VeloAE_v1.4.0_SHA256SUMS.txt` 核对。
 2. 退出 After Effects，将解压得到的 `com.velo.curveeditor` 文件夹复制到用户 CEP 扩展目录：
    - **macOS：** `~/Library/Application Support/Adobe/CEP/extensions/`
    - **Windows：** `%APPDATA%\Adobe\CEP\extensions\`
@@ -138,7 +139,7 @@ TouchDesigner 使用**独立的原生 COMP**，而不是 CEP 面板：
 |---|---|
 | **安装包** | 通用 CEP ZIP，以及 macOS `.app` 和 Windows `.exe` 原生安装器；无需下载运行时。 |
 | **清单声明** | 声明支持 After Effects `17.0` 及以上（CSXS `7.0`），涵盖 AE 2023+；声明范围不等于每个版本均已实测。 |
-| **macOS 宿主** | 已在 After Effects 2026（`26.5x89`）的隔离测试合成中验收；本轮结果见 [v1.3.0 版本说明](docs/RELEASE_v1.3.0.md)。 |
+| **macOS 宿主** | 已在 After Effects 2026（`26.5x89`）的隔离测试合成中验收；本轮结果见 [v1.4.0 版本说明](docs/RELEASE_v1.4.0.md)。 |
 | **Windows** | 在 Windows CI 执行源码、路径、语法、归档与原生安装器 CLI 检查，**不等同于 Windows AE 实机验收**。 |
 | **TouchDesigner** | 独立的 v1.1.0 原生 COMP，已在 macOS / TouchDesigner 2025.31550 验证；Windows TD 运行时尚未实测。 |
 | **Cavalry / TD 安装器** | 暂未提供。 |
@@ -180,10 +181,10 @@ bash tools/build_tox.sh
 
 <br>
 
-面板运行时无外部依赖。在仓库根目录运行 After Effects 离线测试：
+面板运行时无外部依赖。从源码运行离线检查需要 **Node.js 22+** 与 **Python 3.12+**。在仓库根目录运行 After Effects 离线测试：
 
 ```bash
-node --check ae/VeloAE/js/main.js
+for f in ae/VeloAE/js/*.js; do node --check "$f"; done
 for file in ae/tools/test_*.js; do node "$file"; done
 python3 ae/tools/test_panel_structure.py
 python3 ae/tools/test_theme_tokens.py
@@ -210,6 +211,7 @@ ae/
 ├── VeloAE/              After Effects CEP 面板（HTML/CSS/JS、ExtendScript 宿主、CSXS 清单）
 ├── installer/           macOS .app / Windows .exe 离线安装器及单元测试
 ├── packaging/           离线双语安装指南与第三方声明
+├── tests/               隔离的 After Effects 宿主验收与物理输入脚本
 └── tools/               离线 JS/Python 检查与可重复发布构建脚本
 src/                     TouchDesigner 原生 COMP 源码
 tools/                   TouchDesigner TOX 构建脚本与回归测试
@@ -230,7 +232,7 @@ docs/
 不需要。曲线编辑、预设存储与 After Effects 写入全部在本地 CEP 面板内完成。只有从源码构建安装器时才需要 Python。
 
 **为什么部分曲线段写成了采样关键帧，而不是原生 Temporal Ease？**
-After Effects 无法原生表示所有曲线。包含保形隐藏节点的分段、物理曲线，以及共享空间属性（如 Position，AE 会把负速度钳为零）上的负速度区段，会回退到明确标注的局部采样。
+After Effects 无法原生表示所有曲线。包含保形隐藏节点的分段，以及共享空间属性（如 Position，AE 会把负速度钳为零）上的负速度区段，会回退到明确标注的局部采样。物理曲线（Elastic 与 Bounce）默认写入稀疏关键帧，仅在跨度不足两帧或无法生成稀疏规划时才回退为采样关键帧。
 
 **预设和设置保存在哪里？**
 保存在本机。升级前如需备份，请使用「导出曲线预设」；v2 导出包含内置预设、用户预设、隐藏状态与排序。
@@ -260,7 +262,7 @@ After Effects 无法原生表示所有曲线。包含保形隐藏节点的分段
 
 <p>
   <a href="CHANGELOG.md">更新日志</a> ·
-  <a href="docs/RELEASE_v1.3.0.md">v1.3.0 版本说明</a> ·
+  <a href="docs/RELEASE_v1.4.0.md">v1.4.0 版本说明</a> ·
   <a href="README.md">English</a> ·
   <a href="https://github.com/luoboruodai/velo-curve-editor/releases">全部版本</a>
 </p>

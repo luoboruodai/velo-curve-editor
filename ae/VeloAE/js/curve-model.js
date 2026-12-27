@@ -7,6 +7,7 @@
 
   var MODEL = 'continuous-v3';
   var TAU = Math.PI * 2;
+  var EASE_MODES = ['standard', 'linear', 'attack', 'return', 'yoyo'];
   var DEFAULTS = {
     model: MODEL,
     mode: 'bezier',
@@ -25,7 +26,9 @@
     settle: 0.5,
     heavy: 0.5,
     first_bounce: 0.5,
-    sparse_keys: true
+    sparse_keys: true,
+    ease_mode: 'standard',
+    overshoot: 1
   };
 
   var PRESETS = {
@@ -140,7 +143,10 @@
     return state.segments ? state.segments.length + 1 - (state.hiddenAnchors || []).length : 2;
   }
 
-  function validSegments(input) {
+  // Structural check only: finite points, strictly increasing connected anchors and
+  // pinned [0, 0] / [1, 1] endpoints. Handle coordinates may exceed the editor's
+  // [-8, 8] range (e.g. a host curve with extreme overshoot); normalize() clamps them.
+  function validSegmentStructure(input) {
     if (!(input instanceof Array) || input.length < 1 || input.length > MAX_SEGMENTS) return false;
     for (var i = 0; i < input.length; i += 1) {
       var segment = input[i];
@@ -149,15 +155,28 @@
         if (!(segment[j] instanceof Array) || segment[j].length !== 2 || !numericPoint(segment[j])) return false;
       }
       if (segment[0][0] >= segment[3][0]) return false;
-      if (segment[1][0] < segment[0][0] || segment[1][0] > segment[3][0] || segment[2][0] < segment[0][0] || segment[2][0] > segment[3][0]) return false;
-      for (j = 0; j < 4; j += 1) if (segment[j][1] < -8 || segment[j][1] > 8) return false;
       if (i > 0 && (input[i - 1][3][0] !== segment[0][0] || input[i - 1][3][1] !== segment[0][1])) return false;
     }
     return input[0][0][0] === 0 && input[0][0][1] === 0 && input[input.length - 1][3][0] === 1 && input[input.length - 1][3][1] === 1;
   }
 
+  function validSegments(input) {
+    return validSegmentStructure(input);
+  }
+
   function numericPoint(point) {
     return typeof point[0] === 'number' && isFinite(point[0]) && typeof point[1] === 'number' && isFinite(point[1]);
+  }
+
+  function normalizeEaseMode(value) {
+    if (typeof value !== 'string') return DEFAULTS.ease_mode;
+    var mode = value.toLowerCase();
+    return EASE_MODES.indexOf(mode) !== -1 ? mode : DEFAULTS.ease_mode;
+  }
+
+  function normalizeOvershoot(value) {
+    if (value === null || value === '') return DEFAULTS.overshoot;
+    return clamp(finite(value, DEFAULTS.overshoot), 0, 2);
   }
 
   function normalize(input) {
@@ -169,6 +188,8 @@
     state.model = MODEL;
     state.mode = /^(bezier|elastic|bounce)$/.test(state.mode) ? state.mode : 'bezier';
     state.direction = /^(in|out|inout)$/.test(state.direction) ? state.direction : 'out';
+    state.ease_mode = normalizeEaseMode(state.ease_mode);
+    state.overshoot = normalizeOvershoot(state.overshoot);
     state.x1 = clamp(finite(state.x1, DEFAULTS.x1), 0, 1);
     state.x2 = clamp(finite(state.x2, DEFAULTS.x2), 0, 1);
     state.y1 = clamp(finite(state.y1, DEFAULTS.y1), -8, 8);
@@ -597,6 +618,8 @@
 
   function elasticPair(t, state) {
     var f = state.frequency, d = state.decay, gain = state.elastic_gain;
+    // Overshoot scales the excursion beyond 1; at the default 1 the arithmetic is untouched.
+    if (state.overshoot !== undefined && state.overshoot !== 1) gain *= state.overshoot;
     t = clamp(finite(t, 0), 0, 1);
     var peak = elasticPeak(f, d);
     var den = -Math.expm1(-d);
@@ -638,11 +661,25 @@
     if (!(c < 1)) c = Math.sqrt(0.999);
     var settle = d * (1 / (1 - c) - 0.5);
     if (t >= settle) return [1, 0];
-    if (settle > 1 && t >= bounceCutoff(c, d)) return [1, 0];
+    if (settle > 1 && t >= 1) return [1, 0];
     var k = bounceIndex(c, d, t);
     if (k < 0) return [1, 0];
     var ck = Math.pow(c, k);
     var offset = t / d - ((1 - ck) / (1 - c) - 0.5 + ck * 0.5);
+    if (settle > 1 && k >= 1) {
+      // Smooth amplitude taper: the arc that straddles t = 1 is time-compressed onto
+      // [startK, 1] and scaled by smoothstep(frac), where frac is the share of the arc
+      // that fits before t = 1. As the slider moves, frac sweeps 0..1 continuously so
+      // arcs fade in/out instead of popping at integer endK steps.
+      var startK = d * ((1 - ck) / (1 - c) - 0.5);
+      var frac = (1 - startK) / (d * ck);
+      if (!(frac > 0)) return [1, 0];
+      if (frac < 1) {
+        var taper = frac * frac * (3 - 2 * frac);
+        var local = (t - startK) / (d * frac) - ck * 0.5;
+        return [1 + taper * (4 * local * local - ck * ck), taper * 8 * local / (d * frac)];
+      }
+    }
     return [1 + 4 * offset * offset - ck * ck, 8 * offset / d];
   }
 
@@ -694,6 +731,10 @@
 
   function pairAt(state, u) {
     u = clamp(u, 0, 1);
+    if (state.ease_mode === 'linear') return [u, 1];
+    if (state.ease_mode !== undefined && state.ease_mode !== 'standard') {
+      return multiBezierPair(u, easeSegments(state));
+    }
     if (state.mode === 'bezier') return state.segments ? multiBezierPair(u, state.segments) : bezierPair(u, state);
     if (u <= 0) return [0, directedPair(0, state)[1]];
     if (u >= 1) return [1, directedPair(1, state)[1]];
@@ -714,7 +755,7 @@
       speeds.push(pair[1]);
     }
     values[0] = 0;
-    values[count - 1] = 1;
+    values[count - 1] = state.ease_mode === 'yoyo' ? 0 : 1;
     return { values: values, speeds: speeds };
   }
 
@@ -773,20 +814,97 @@
     return result;
   }
 
-  // Maps a Velo state to VeloPhysics' 0..100 parameter contract.
-  // direction 'inout' reports side 'OUT'; callers split inout into two halves.
+  // VeloPhysics planner constants (physics-plan.js), mirrored so the preview
+  // (elasticPair/bouncePair) and the sparse keyframe plan share one source of truth.
+  var SPRING_CYCLE_DECAY = 0.44;
+  var SPRING_ZETA = -Math.log(SPRING_CYCLE_DECAY) / Math.sqrt(Math.PI * Math.PI + Math.pow(Math.log(SPRING_CYCLE_DECAY), 2));
+  var SPRING_PHASE = 0.25 - Math.asin(Math.min(0.99, SPRING_ZETA)) / TAU;
+  var ELASTIC_MAIN_CYCLES = 0.28;
+  var RESTITUTION_BASE = 0.2;
+  var RESTITUTION_SPAN = 0.65;
+  var PHYSICS_MAX_AMP = 400;
+
+  function physicsSide(direction) {
+    if (direction === 'in') return 'IN';
+    if (direction === 'inout') return 'INOUT';
+    return 'OUT';
+  }
+
+  // Inverts VeloPhysics.boundOut's stiff/settle/amp/main formulas so the sparse plan
+  // reproduces elasticPair's period, first overshoot peak, arrival time and decay.
+  function elasticPhysicsParams(state) {
+    var f = state.frequency, d = state.decay, g = state.elastic_gain;
+    var stiff = clamp((0.7 - 1 / f) / 0.6, 0, 1);
+    var period = 0.7 - 0.6 * stiff;
+    var peak = elasticPeak(f, d);
+    var amp = clamp(g * Math.max(0, peak[1] - 1) / SPRING_CYCLE_DECAY, 0, PHYSICS_MAX_AMP / 100);
+    var main = clamp(ELASTIC_MAIN_CYCLES / f, 0.02, 0.95);
+    var relAmp = SPRING_CYCLE_DECAY * amp;
+    var firstPeak = main + SPRING_PHASE * period;
+    var halfPeriod = period / 2;
+    var fillRatio = 0.15;
+    if (relAmp > 0.01 && 1 - firstPeak > halfPeriod) {
+      var halfCycles = Math.max(1, 0.85 * (1 - firstPeak) / halfPeriod);
+      fillRatio = Math.min(0.9, Math.pow(0.01 / relAmp, 1 / halfCycles));
+    }
+    var fastRatio = Math.min(fillRatio, 0.15);
+    var settle = 0;
+    if (fillRatio > fastRatio + 1e-12) {
+      var target = Math.exp(-0.5 * d / f);
+      settle = clamp((Math.log(fillRatio) - Math.log(Math.max(1e-6, target))) / (Math.log(fillRatio) - Math.log(fastRatio)), 0, 1);
+    }
+    return { amp: amp * 100, stiff: stiff * 100, settle: settle * 100, main: main };
+  }
+
+  // Inverts VeloPhysics.ballTiming so fall = bounce_period / 2, arc restitution = c
+  // and first-arc height = c^2, matching bouncePair.
+  function bouncePhysicsParams(state) {
+    var b = clamp((state.restitution - RESTITUTION_BASE) / RESTITUTION_SPAN, 0, 1) * 100;
+    return { bounce: b, heavy: 50, first: b, main: clamp(state.bounce_period / 2, 0.02, 0.95) };
+  }
+
+  // Maps a Velo state to VeloPhysics' 0..100 parameter contract (amp may reach 400).
+  // stiff/settle/heavy/first are derived from the preview parameters for parity;
+  // direction 'inout' passes side 'INOUT' through to VeloPhysics.
   function toPhysicsParams(input) {
     var state = normalize(input);
+    var elastic = elasticPhysicsParams(state);
+    var bounce = bouncePhysicsParams(state);
     return {
-      side: state.direction === 'in' ? 'IN' : 'OUT',
-      amp: clamp(state.elastic_gain * 100, 0, 100),
-      stiff: clamp(state.stiff * 100, 0, 100),
-      settle: clamp(state.settle * 100, 0, 100),
-      bounce: clamp(state.restitution * 100, 0, 100),
-      heavy: clamp(state.heavy * 100, 0, 100),
+      side: physicsSide(state.direction),
+      amp: elastic.amp,
+      stiff: elastic.stiff,
+      settle: elastic.settle,
+      bounce: bounce.bounce,
+      heavy: bounce.heavy,
       'throw': 0,
-      first: clamp(state.first_bounce * 100, 0, 100),
-      main: null
+      first: bounce.first,
+      main: state.mode === 'bounce' ? bounce.main : elastic.main
+    };
+  }
+
+  // Reports which physics slider state keys actually affect the curve for (mode, sparse, easeMode).
+  // Derived keys (stiff, settle, heavy, first_bounce) are always false: the preview
+  // ignores them and toPhysicsParams computes them from frequency/decay/restitution/period.
+  // overshoot is live for the attack/return wheel modes and for elastic in standard mode.
+  function activePhysicsControls(mode, sparse, easeMode) {
+    if (mode && typeof mode === 'object') {
+      if (easeMode === undefined) easeMode = mode.ease_mode;
+      sparse = sparse === undefined ? mode.sparse_keys : sparse;
+      mode = mode.mode;
+    }
+    var shape = normalizeEaseMode(easeMode);
+    var elastic = mode === 'elastic', bounce = mode === 'bounce';
+    return {
+      elastic_gain: elastic,
+      frequency: elastic,
+      stiff: false,
+      settle: false,
+      restitution: bounce,
+      bounce_period: bounce,
+      heavy: false,
+      first_bounce: false,
+      overshoot: shape === 'attack' || shape === 'return' || (shape === 'standard' && elastic)
     };
   }
 
@@ -812,20 +930,480 @@
     return null;
   }
 
+  // Every genuine INOUT plan (composeInOut and the short-span midpointFallback) carries
+  // a midpoint key at (dtFrames / 2, 0.5) for dv = 1. An older planner that ignores
+  // side 'INOUT' would return an OUT plan instead; reject it so inout never degrades to out.
+  function isInOutPlan(plan, frames) {
+    if (!plan || !(plan.keys instanceof Array)) return false;
+    var half = frames / 2;
+    for (var i = 0; i < plan.keys.length; i += 1) {
+      var key = plan.keys[i];
+      if (key && typeof key.t === 'number' && typeof key.v === 'number' &&
+          Math.abs(key.t - half) <= 1e-6 && Math.abs(key.v - 0.5) <= 1e-6) return true;
+    }
+    return false;
+  }
+
+  function physicsKind(mode) {
+    if (mode === 'elastic') return 'ELASTIC';
+    if (mode === 'bounce') return 'BOUNCE';
+    return 'BEZIER';
+  }
+
+  // Easing-wheel params shared by physicsPlan() and the canvas preview so both render the
+  // exact same curve. Wheel shapes are family-independent: only mode, side and overshoot apply.
+  function easePlanParams(state) {
+    return { side: physicsSide(state.direction), mode: state.ease_mode, overshoot: state.overshoot };
+  }
+
+  function easeEndValue(state) {
+    return state.ease_mode === 'yoyo' ? 0 : 1;
+  }
+
+  // Canonical frame count for previewing wheel plans: large enough that VeloPhysics'
+  // whole-frame key snapping vanishes, so the preview is the continuous ideal of the plan.
+  var EASE_PLAN_FRAMES = 1000;
+
+  function negateZero(value) {
+    return value === 0 ? 0 : -value;
+  }
+
+  function easeAnchorTime(value, dtFrames) {
+    var snapped = dtFrames >= 3 ? Math.round(value) : value;
+    return clamp(snapped, 1, dtFrames - 1);
+  }
+
+  // Pure-JS mirror of VeloPhysics' easing-wheel builders (attackOut / returnOut / yoyoPlan /
+  // mirror / composeInOut / planToSegments) used only when physics-plan.js is not loaded.
+  function fallbackAttackOut(dv, dtFrames, overshoot) {
+    var stiff = 0.5;
+    var peakAmp = Math.abs(dv) * 0.22 * overshoot;
+    if (peakAmp <= 1e-9 * Math.max(1, Math.abs(dv))) {
+      return {
+        keys: [],
+        start: [dtFrames * (0.14 - 0.1 * stiff), dv * (0.62 + 0.3 * stiff)],
+        end: [-dtFrames * (0.32 + 0.28 * stiff), 0]
+      };
+    }
+    var main = easeAnchorTime(0.3 * dtFrames, dtFrames);
+    var inSpan = main * 0.45;
+    var slope = dv * Math.min(1.5 + 0.8 * stiff, 1.9) / main;
+    var peakT = main + (dtFrames - main) * 0.32;
+    var peakV = dv + (dv < 0 ? -1 : 1) * peakAmp;
+    var gap = peakT - main;
+    var tail = dtFrames - peakT;
+    var hrX = Math.min(gap * 0.42, 0.85 * peakAmp / Math.abs(slope));
+    return {
+      keys: [
+        { t: main, v: dv, hl: [-inSpan, -slope * inSpan], hr: [hrX, slope * hrX] },
+        { t: peakT, v: peakV, hl: [-gap * 0.42, 0], hr: [tail * 0.42, 0] }
+      ],
+      start: [main * 0.18, dv * (0.55 + 0.35 * stiff)],
+      end: [-tail * 0.42, 0]
+    };
+  }
+
+  function fallbackReturnOut(dv, dtFrames, overshoot) {
+    var peakAmp = Math.abs(dv) * 0.16 * overshoot;
+    if (peakAmp <= 1e-9 * Math.max(1, Math.abs(dv))) {
+      return { keys: [], start: [dtFrames * 0.28, dv * 0.15], end: [-dtFrames * 0.3, 0] };
+    }
+    var main = easeAnchorTime(0.52 * dtFrames, dtFrames);
+    var inSpan = main * 0.35;
+    var slope = dv * 2 / main;
+    var peakT = main + (dtFrames - main) * 0.38;
+    var peakV = dv + (dv < 0 ? -1 : 1) * peakAmp;
+    var gap = peakT - main;
+    var tail = dtFrames - peakT;
+    var hrX = Math.min(gap * 0.42, 0.85 * peakAmp / Math.abs(slope));
+    return {
+      keys: [
+        { t: main, v: dv, hl: [-inSpan, -slope * inSpan], hr: [hrX, slope * hrX] },
+        { t: peakT, v: peakV, hl: [-gap * 0.42, 0], hr: [tail * 0.42, 0] }
+      ],
+      start: [main * 0.3, 0],
+      end: [-tail * 0.42, 0]
+    };
+  }
+
+  function fallbackYoyo(dtFrames, side) {
+    var peakV = 1;
+    var riseShare = side === 'IN' ? 0.62 : (side === 'INOUT' ? 0.5 : 0.38);
+    var tUp = clamp(dtFrames * riseShare, 1, dtFrames - 1);
+    var upSpan = tUp;
+    var downSpan = dtFrames - tUp;
+    var start, upIn, downOut, end;
+    if (side === 'IN') {
+      start = [upSpan * 0.42, 0];
+      upIn = [-upSpan * 0.42, -peakV * 0.55];
+      downOut = [downSpan * 0.45, 0];
+      end = [-downSpan * 0.12, peakV * 0.45];
+    } else if (side === 'INOUT') {
+      start = [upSpan * 0.38, 0];
+      upIn = [-upSpan * 0.38, 0];
+      downOut = [downSpan * 0.38, 0];
+      end = [-downSpan * 0.38, 0];
+    } else {
+      start = [upSpan * 0.12, peakV * 0.72];
+      upIn = [-upSpan * 0.45, 0];
+      downOut = [downSpan * 0.42, 0];
+      end = [-downSpan * 0.42, 0];
+    }
+    return { keys: [{ t: tUp, v: peakV, hl: upIn, hr: downOut }], start: start, end: end };
+  }
+
+  function fallbackMirror(plan, dv, dtFrames) {
+    var keys = [];
+    for (var i = plan.keys.length - 1; i >= 0; i -= 1) {
+      var key = plan.keys[i];
+      keys.push({
+        t: dtFrames - key.t,
+        v: dv - key.v,
+        hl: [negateZero(key.hr[0]), negateZero(key.hr[1])],
+        hr: [negateZero(key.hl[0]), negateZero(key.hl[1])]
+      });
+    }
+    return {
+      keys: keys,
+      start: [negateZero(plan.end[0]), negateZero(plan.end[1])],
+      end: [negateZero(plan.start[0]), negateZero(plan.start[1])]
+    };
+  }
+
+  function fallbackComposeInOut(outHalf, dtFrames) {
+    var halfDt = dtFrames / 2;
+    var halfDv = 0.5;
+    var inHalf = fallbackMirror(outHalf, halfDv, halfDt);
+    var keys = [];
+    var i, key;
+    for (i = 0; i < inHalf.keys.length; i += 1) {
+      key = inHalf.keys[i];
+      keys.push({ t: key.t, v: key.v, hl: key.hl.slice(), hr: key.hr.slice() });
+    }
+    keys.push({
+      t: halfDt,
+      v: halfDv,
+      hl: [negateZero(outHalf.start[0]), negateZero(outHalf.start[1])],
+      hr: [outHalf.start[0], outHalf.start[1]]
+    });
+    for (i = 0; i < outHalf.keys.length; i += 1) {
+      key = outHalf.keys[i];
+      keys.push({ t: halfDt + key.t, v: halfDv + key.v, hl: key.hl.slice(), hr: key.hr.slice() });
+    }
+    return { keys: keys, start: inHalf.start.slice(), end: outHalf.end.slice() };
+  }
+
+  function fallbackApplySide(builder, dtFrames, side, overshoot) {
+    var full = builder(1, dtFrames, overshoot);
+    if (side === 'IN') return fallbackMirror(full, 1, dtFrames);
+    if (side !== 'INOUT') return full;
+    return fallbackComposeInOut(builder(0.5, dtFrames / 2, overshoot), dtFrames);
+  }
+
+  function fallbackEasePlan(state, dtFrames) {
+    var side = physicsSide(state.direction);
+    if (state.ease_mode === 'linear') return { keys: [], start: [0, 0], end: [0, 0] };
+    if (state.ease_mode === 'yoyo') return fallbackYoyo(dtFrames, side);
+    if (state.ease_mode === 'attack') return fallbackApplySide(fallbackAttackOut, dtFrames, side, state.overshoot);
+    if (state.ease_mode === 'return') return fallbackApplySide(fallbackReturnOut, dtFrames, side, state.overshoot);
+    return null;
+  }
+
+  function fallbackPlanToSegments(plan, dtFrames, endValue) {
+    var nodes = [{ x: 0, y: 0, hl: null, hr: plan.start }];
+    var i, key;
+    for (i = 0; i < plan.keys.length; i += 1) {
+      key = plan.keys[i];
+      nodes.push({ x: key.t / dtFrames, y: clamp(key.v, -8, 8), hl: key.hl, hr: key.hr });
+    }
+    nodes.push({ x: 1, y: clamp(endValue, -8, 8), hl: plan.end, hr: null });
+    var segments = [];
+    var a, b, p1x, p2x, p1y, p2y;
+    for (i = 0; i < nodes.length - 1; i += 1) {
+      a = nodes[i];
+      b = nodes[i + 1];
+      if (!(a.x < b.x)) return null;
+      p1x = a.hr ? clamp(a.x + a.hr[0] / dtFrames, a.x, b.x) : a.x;
+      p2x = b.hl ? clamp(b.x + b.hl[0] / dtFrames, a.x, b.x) : b.x;
+      p1y = a.hr ? clamp(a.y + a.hr[1], -8, 8) : a.y;
+      p2y = b.hl ? clamp(b.y + b.hl[1], -8, 8) : b.y;
+      segments.push([[a.x, a.y], [p1x, p1y], [p2x, p2y], [b.x, b.y]]);
+    }
+    return segments;
+  }
+
+  var easeSegmentCache = { key: null, segments: null };
+
+  // Piecewise-cubic segments for a non-standard easing-wheel mode. Delegates to
+  // VeloPhysics.plan + planToSegments when available and falls back to the internal
+  // mirror otherwise, so the canvas preview matches the plan written to AE.
+  function easeSegments(state) {
+    var physics = resolvePhysics();
+    var key = (physics ? 'p:' : 'f:') + state.ease_mode + ':' + state.direction + ':' + state.overshoot;
+    if (easeSegmentCache.key === key && easeSegmentCache.segments) return easeSegmentCache.segments;
+    var endValue = easeEndValue(state);
+    var segments = null;
+    if (physics && typeof physics.planToSegments === 'function') {
+      try {
+        var plan = physics.plan(physicsKind(state.mode), 1, EASE_PLAN_FRAMES, easePlanParams(state));
+        if (plan) segments = physics.planToSegments(plan, EASE_PLAN_FRAMES, endValue);
+      } catch (error) {
+        segments = null;
+      }
+    }
+    if (!segments || !segments.length) {
+      var fallback = fallbackEasePlan(state, EASE_PLAN_FRAMES);
+      if (fallback) segments = fallbackPlanToSegments(fallback, EASE_PLAN_FRAMES, endValue);
+    }
+    if (!segments || !segments.length) segments = [[[0, 0], [0, 0], [1, endValue], [1, endValue]]];
+    easeSegmentCache.key = key;
+    easeSegmentCache.segments = segments;
+    return segments;
+  }
+
   function physicsPlan(input, dtFrames) {
     var state = normalize(input);
-    if (state.mode === 'bezier') return null;
+    var wheel = state.ease_mode !== 'standard';
+    if (!wheel && state.mode === 'bezier') return null;
     var frames = Number(dtFrames);
     if (!isFinite(frames) || frames < 2) return null;
     var physics = resolvePhysics();
     if (!physics) return null;
-    return physics.plan(state.mode === 'elastic' ? 'ELASTIC' : 'BOUNCE', 1, frames, toPhysicsParams(state));
+    var params;
+    if (wheel) {
+      params = easePlanParams(state);
+    } else {
+      params = toPhysicsParams(state);
+      if (state.mode === 'elastic' && state.overshoot !== 1) params.overshoot = state.overshoot;
+    }
+    var plan;
+    try {
+      plan = physics.plan(physicsKind(state.mode), 1, frames, params);
+    } catch (error) {
+      return null;
+    }
+    if (!plan) return null;
+    if (!wheel && state.direction === 'inout' && !isInOutPlan(plan, frames)) return null;
+    // A linear plan has zero interior keys by design; tag it so callers can tell it
+    // apart from a failed plan (null) instead of treating empty keys as an error.
+    if (state.ease_mode === 'linear') {
+      plan = copy(plan);
+      plan.linear = true;
+    } else if (state.ease_mode === 'yoyo') {
+      // Yoyo returns to the start value; tag it so the host moves the end key back to va.
+      plan = copy(plan);
+      plan.endValue = 0;
+    }
+    return plan;
+  }
+
+  function spanDelta(va, vb) {
+    if (va instanceof Array && vb instanceof Array) {
+      var sum = 0;
+      var n = Math.min(va.length, vb.length);
+      for (var i = 0; i < n; i += 1) {
+        var diff = Number(vb[i]) - Number(va[i]);
+        if (!isFinite(diff)) return NaN;
+        sum += diff * diff;
+      }
+      return Math.sqrt(sum);
+    }
+    return Math.abs(Number(vb) - Number(va));
+  }
+
+  // True when a native write across a flat span (va === vb, numbers or per-dimension
+  // arrays) will flatten this curve's overshoot: host ease speeds scale by (vb - va)
+  // and sparse plans reject zero delta, so an overshooting curve bakes as a straight line.
+  // Callers can surface i18n key 'status.flatYoyo' when this returns true.
+  function flatSpanFlattensOvershoot(input, va, vb) {
+    var delta = spanDelta(va, vb);
+    if (!isFinite(delta) || delta > 1e-12) return false;
+    var state = normalize(input);
+    if ((state.ease_mode === 'attack' || state.ease_mode === 'return') && state.overshoot > 0) return true;
+    var count = 65;
+    for (var i = 1; i < count - 1; i += 1) {
+      var value = pairAt(state, i / (count - 1))[0];
+      if (value < -1e-9 || value > 1 + 1e-9) return true;
+    }
+    return false;
+  }
+
+  function resampleTargets(samples, count) {
+    var pts = [];
+    if (samples instanceof Array) {
+      for (var i = 0; i < samples.length; i += 1) {
+        var item = samples[i];
+        var t = item instanceof Array ? Number(item[0]) : (item && typeof item === 'object' ? Number(item.t) : NaN);
+        var v = item instanceof Array ? Number(item[1]) : (item && typeof item === 'object' ? Number(item.v) : NaN);
+        if (isFinite(t) && isFinite(v)) pts.push([clamp(t, 0, 1), v]);
+      }
+    }
+    if (pts.length < 2) return null;
+    pts.sort(function (a, b) { return a[0] - b[0]; });
+    var unique = [pts[0]];
+    for (i = 1; i < pts.length; i += 1) {
+      if (pts[i][0] - unique[unique.length - 1][0] > 1e-12) unique.push(pts[i]);
+      else unique[unique.length - 1][1] = pts[i][1];
+    }
+    if (unique.length < 2 || unique[0][0] > 1e-6 || unique[unique.length - 1][0] < 1 - 1e-6) return null;
+    var grid = [];
+    var cursor = 0;
+    for (i = 0; i < count; i += 1) {
+      var u = i / (count - 1);
+      while (cursor < unique.length - 2 && unique[cursor + 1][0] < u) cursor += 1;
+      var a = unique[cursor], b = unique[cursor + 1];
+      var span = b[0] - a[0];
+      var w = span > 1e-12 ? clamp((u - a[0]) / span, 0, 1) : 0;
+      grid.push(a[1] + (b[1] - a[1]) * w);
+    }
+    return grid;
+  }
+
+  function fitError(state, grid) {
+    var sum = 0, max = 0;
+    var n = grid.length;
+    for (var i = 0; i < n; i += 1) {
+      var diff = pairAt(state, i / (n - 1))[0] - grid[i];
+      if (!isFinite(diff)) return { rms: Infinity, max: Infinity };
+      sum += diff * diff;
+      if (Math.abs(diff) > max) max = Math.abs(diff);
+    }
+    return { rms: Math.sqrt(sum / n), max: max };
+  }
+
+  var FIT_SPECS = {
+    bezier: [
+      { key: 'x1', step: 0.1, lo: 0, hi: 1 },
+      { key: 'y1', step: 0.2, lo: -8, hi: 8 },
+      { key: 'x2', step: 0.1, lo: 0, hi: 1 },
+      { key: 'y2', step: 0.2, lo: -8, hi: 8 }
+    ],
+    elastic: [
+      { key: 'frequency', step: 0.5, lo: 0.5, hi: 10 },
+      { key: 'decay', step: 2, lo: 1, hi: 20 },
+      { key: 'elastic_gain', step: 0.15, lo: 0, hi: 1 }
+    ],
+    bounce: [
+      { key: 'restitution', step: 0.1, lo: 0, hi: Math.sqrt(0.999) },
+      { key: 'bounce_period', step: 0.15, lo: 0.0001, hi: 2 }
+    ]
+  };
+
+  function refineFit(candidate, grid, rounds) {
+    var specs = FIT_SPECS[candidate.mode];
+    var best = candidate;
+    var bestErr = fitError(best, grid);
+    for (var round = 0; round < rounds; round += 1) {
+      var scale = Math.pow(0.4, round);
+      var improved = true;
+      var guard = 0;
+      while (improved && guard < 40) {
+        improved = false;
+        guard += 1;
+        for (var s = 0; s < specs.length; s += 1) {
+          var spec = specs[s];
+          var step = spec.step * scale;
+          for (var dir = -1; dir <= 1; dir += 2) {
+            var nextValue = clamp(best[spec.key] + dir * step, spec.lo, spec.hi);
+            if (nextValue === best[spec.key]) continue;
+            var trial = copy(best);
+            trial[spec.key] = nextValue;
+            var err = fitError(trial, grid);
+            if (err.rms < bestErr.rms - 1e-12) {
+              best = trial;
+              bestErr = err;
+              improved = true;
+            }
+          }
+        }
+      }
+    }
+    return { state: best, err: bestErr };
+  }
+
+  // Inverse fit: given sampled [t, v] points (t in [0, 1], e.g. from a read-back AE curve),
+  // find the closest Velo state via coarse grid search + coordinate-descent refinement.
+  // opts: { modes: ['bezier','elastic','bounce'], directions: ['out','in','inout'], grid: 33, rounds: 4 }
+  // Returns { state, error, maxError } (error = RMS over the resampled grid), or null if
+  // fewer than two finite points spanning [0, 1] are supplied.
+  function fitCurveFromSamples(samples, opts) {
+    opts = opts || {};
+    var count = Math.round(clamp(finite(opts.grid, 33), 9, 129));
+    var rounds = Math.round(clamp(finite(opts.rounds, 4), 0, 8));
+    var grid = resampleTargets(samples, count);
+    if (!grid) return null;
+    var modes = opts.modes instanceof Array && opts.modes.length ? opts.modes : ['bezier', 'elastic', 'bounce'];
+    var directions = opts.directions instanceof Array && opts.directions.length ? opts.directions : ['out', 'in', 'inout'];
+    function allowed(list, value) { return list.indexOf(value) !== -1; }
+    var seeds = [];
+    var i, j, k, m, dir;
+    if (allowed(modes, 'bezier')) {
+      var xs = [0.05, 0.25, 0.5, 0.75, 0.95];
+      var ys = [-0.5, 0, 0.5, 1, 1.5];
+      for (dir = 0; dir < directions.length; dir += 1) {
+        for (i = 0; i < xs.length; i += 1) {
+          for (j = 0; j < ys.length; j += 1) {
+            for (k = 0; k < xs.length; k += 1) {
+              for (m = 0; m < ys.length; m += 1) {
+                if (ys[j] !== 0 && ys[j] !== 1 && ys[m] !== 0 && ys[m] !== 1 && (i + k) % 2) continue;
+                seeds.push(normalize({ mode: 'bezier', direction: directions[dir], x1: xs[i], y1: ys[j], x2: xs[k], y2: ys[m] }));
+              }
+            }
+          }
+        }
+      }
+      Object.keys(PRESETS).forEach(function (id) {
+        var preset = presetState(id);
+        if (preset.mode === 'bezier' && allowed(directions, preset.direction)) seeds.push(preset);
+      });
+    }
+    if (allowed(modes, 'elastic')) {
+      var freqs = [1, 1.5, 2, 3, 4.5, 7];
+      var decays = [2, 5, 10, 16];
+      var gains = [0.25, 0.5, 0.8, 1];
+      for (dir = 0; dir < directions.length; dir += 1) {
+        for (i = 0; i < freqs.length; i += 1) {
+          for (j = 0; j < decays.length; j += 1) {
+            for (k = 0; k < gains.length; k += 1) {
+              seeds.push(normalize({ mode: 'elastic', direction: directions[dir], frequency: freqs[i], decay: decays[j], elastic_gain: gains[k] }));
+            }
+          }
+        }
+      }
+    }
+    if (allowed(modes, 'bounce')) {
+      var cors = [0.15, 0.35, 0.55, 0.75, 0.9];
+      var periods = [0.2, 0.4, 0.6, 0.9, 1.3];
+      for (dir = 0; dir < directions.length; dir += 1) {
+        for (i = 0; i < cors.length; i += 1) {
+          for (j = 0; j < periods.length; j += 1) {
+            seeds.push(normalize({ mode: 'bounce', direction: directions[dir], restitution: cors[i], bounce_period: periods[j] }));
+          }
+        }
+      }
+    }
+    if (!seeds.length) return null;
+    var bestByMode = {};
+    for (i = 0; i < seeds.length; i += 1) {
+      var seed = seeds[i];
+      var err = fitError(seed, grid);
+      var bucket = seed.mode + ':' + seed.direction;
+      if (!bestByMode[bucket] || err.rms < bestByMode[bucket].err.rms) bestByMode[bucket] = { state: seed, err: err };
+    }
+    var best = null;
+    Object.keys(bestByMode).forEach(function (bucket) {
+      var refined = refineFit(bestByMode[bucket].state, grid, rounds);
+      if (!best || refined.err.rms < best.err.rms) best = refined;
+    });
+    return { state: normalize(best.state), error: best.err.rms, maxError: best.err.max };
   }
 
   return {
     MODEL: MODEL,
     MAX_SEGMENTS: MAX_SEGMENTS,
     MIN_ANCHOR_GAP: MIN_ANCHOR_GAP,
+    EASE_MODES: EASE_MODES.slice(),
+    easeEndValue: easeEndValue,
     DEFAULTS: copy(DEFAULTS),
     PRESETS: PRESETS,
     clamp: clamp,
@@ -844,11 +1422,15 @@
     visibleAnchorCount: visibleAnchorCount,
     sampleTimes: sampleTimes,
     validSegments: validSegments,
+    validSegmentStructure: validSegmentStructure,
     sample: sample,
     reverse: reverse,
     nativeEase: nativeEase,
     serializable: serializable,
     toPhysicsParams: toPhysicsParams,
-    physicsPlan: physicsPlan
+    activePhysicsControls: activePhysicsControls,
+    physicsPlan: physicsPlan,
+    flatSpanFlattensOvershoot: flatSpanFlattensOvershoot,
+    fitCurveFromSamples: fitCurveFromSamples
   };
 }));

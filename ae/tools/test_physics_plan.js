@@ -63,6 +63,46 @@ function assertValidPlan(plan, dv, dtFrames, label) {
   assert.ok(dtFrames + plan.end[0] >= previousT - 1e-9, `${label}: end handle crosses last key`);
 }
 
+// Mirrors hostscript.jsx validPhysicsPayload: keys may be empty, at most 64, finite,
+// strictly increasing inside (0, dtFrames), with finite [dx, dy] handle pairs.
+function assertHostPayload(plan, dtFrames, label) {
+  assert.ok(Number.isFinite(dtFrames) && dtFrames >= 2, `${label}: dtFrames >= 2`);
+  assert.ok(plan && typeof plan === 'object', `${label}: plan object`);
+  assert.ok(Array.isArray(plan.keys) && plan.keys.length <= 64, `${label}: keys array <= 64 (got ${plan && plan.keys && plan.keys.length})`);
+  assertHandle(plan.start, `${label}.start`);
+  assertHandle(plan.end, `${label}.end`);
+  let previous = 0;
+  plan.keys.forEach((key, index) => {
+    const tag = `${label}.keys[${index}]`;
+    assert.ok(key && typeof key === 'object', `${tag} object`);
+    assert.ok(Number.isFinite(key.t) && Number.isFinite(key.v), `${tag} finite t/v`);
+    assert.ok(key.t > 0 && key.t < dtFrames, `${tag}.t=${key.t} outside (0, ${dtFrames})`);
+    assert.ok(index === 0 || key.t > previous, `${tag}.t=${key.t} not strictly increasing after ${previous}`);
+    assertHandle(key.hl, `${tag}.hl`);
+    assertHandle(key.hr, `${tag}.hr`);
+    previous = key.t;
+  });
+}
+
+function assertAllFinite(value, label) {
+  if (typeof value === 'number') {
+    assert.ok(Number.isFinite(value), `${label}: non-finite number ${value}`);
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => assertAllFinite(item, `${label}[${index}]`));
+    return;
+  }
+  if (value && typeof value === 'object') {
+    Object.keys(value).forEach((key) => assertAllFinite(value[key], `${label}.${key}`));
+  }
+}
+
+function cubicDeriv(seg, t, axis) {
+  const mt = 1 - t;
+  return 3 * mt * mt * (seg[1][axis] - seg[0][axis]) + 6 * mt * t * (seg[2][axis] - seg[1][axis]) + 3 * t * t * (seg[3][axis] - seg[2][axis]);
+}
+
 function assertPlansClose(actual, expected, tolerance, label) {
   if (expected === null) {
     assert.strictEqual(actual, null, `${label}: expected null`);
@@ -119,11 +159,21 @@ function multiYAtX(segments, x) {
   return segments[segments.length - 1][3][1];
 }
 
-test('frozen public API shape and VERSION', () => {
-  assert.strictEqual(physics.VERSION, '1.3.0');
-  ['boundOut', 'ballOut', 'mirror', 'plan', 'bezierPlan', 'planToSegments'].forEach((name) => {
+test('public API shape and VERSION 1.4.0', () => {
+  assert.strictEqual(physics.VERSION, '1.4.0');
+  [
+    'boundOut', 'ballOut', 'mirror', 'composeInOut',
+    'attackOut', 'returnOut', 'yoyoPlan',
+    'framesFromSpan', 'framesFromSpanDetailed',
+    'plan', 'planDetailed', 'bezierPlan', 'planToSegments'
+  ].forEach((name) => {
     assert.strictEqual(typeof physics[name], 'function', `VeloPhysics.${name}`);
   });
+  assert.strictEqual(physics.MAX_PLAN_KEYS, 64);
+  assert.strictEqual(physics.MAX_AMP, 400);
+  assert.strictEqual(physics.MAX_OVERSHOOT, 2);
+  assert.ok(physics.REASONS && typeof physics.REASONS === 'object', 'REASONS map exported');
+  assert.strictEqual(physics.REASONS.INVALID_SPAN, 'invalid-span');
 });
 
 test('boundOut endpoint exactness and monotonic times across amp/stiff/settle x dtFrames', () => {
@@ -323,7 +373,7 @@ test('degenerate inputs return null or fall back to defaults', () => {
   assertPlansClose(physics.ballOut(1, 30, dirtyBall), physics.ballOut(1, 30, {}), 1e-12, 'dirty ball params');
   assertPlansClose(physics.ballOut(1, 30, undefined), physics.ballOut(1, 30, {}), 1e-12, 'missing ball params');
   const clamped = physics.boundOut(1, 30, { amp: 500, stiff: 900, settle: -50, main: 5 });
-  assertPlansClose(clamped, physics.boundOut(1, 30, { amp: 100, stiff: 100, settle: 0, main: 1 }), 1e-12, 'clamped bound params');
+  assertPlansClose(clamped, physics.boundOut(1, 30, { amp: 400, stiff: 100, settle: 0, main: 1 }), 1e-12, 'clamped bound params');
 });
 
 test('bezierPlan returns null for in-range curves', () => {
@@ -481,7 +531,7 @@ test('UMD export works in Node, browser-like and ExtendScript-like globals', () 
   const browserContext = { window: browserWindow };
   vm.runInNewContext(source, browserContext, { filename: SOURCE_PATH });
   assert.ok(browserWindow.VeloPhysics, 'window.VeloPhysics exposed');
-  assert.strictEqual(browserWindow.VeloPhysics.VERSION, '1.3.0');
+  assert.strictEqual(browserWindow.VeloPhysics.VERSION, '1.4.0');
   assert.ok(browserContext.VeloPhysics, 'global VeloPhysics exposed in browser context');
 
   // ExtendScript $.evalFile: no module, no window, no globalThis; $ is the dollar object.
@@ -491,9 +541,424 @@ test('UMD export works in Node, browser-like and ExtendScript-like globals', () 
   const fromExtend = extendContext.VeloPhysics || extendGlobal.VeloPhysics;
   assert.ok(fromExtend, 'VeloPhysics exposed under ExtendScript-like context');
   assert.strictEqual(fromExtend, extendGlobal.VeloPhysics, '$.global.VeloPhysics matches');
-  assert.strictEqual(fromExtend.VERSION, '1.3.0');
+  assert.strictEqual(fromExtend.VERSION, '1.4.0');
   const plan = fromExtend.plan('BOUNCE', 1, 30, { side: 'IN' });
   assertValidPlan(plan, 1, 30, 'ExtendScript-context plan');
+});
+
+// Checks handle signs and non-crossing for plans that may legally carry 0 keys.
+function assertGeometry(plan, dtFrames, label) {
+  assertHostPayload(plan, dtFrames, label);
+  assertAllFinite(plan, label);
+  assert.ok(plan.start[0] >= 0, `${label}: start handle points right`);
+  assert.ok(plan.end[0] <= 0, `${label}: end handle points left`);
+  if (plan.keys.length === 0) {
+    assert.ok(plan.start[0] - plan.end[0] <= dtFrames + 1e-9, `${label}: endpoint handles cross`);
+    return;
+  }
+  assertValidPlan(plan, 1, dtFrames, label);
+}
+
+const SWEEP_DT = [2, 3, 5, 24, 60, 120];
+
+test('INOUT differs from OUT, hits 0.5 at midpoint, and is C1-continuous', () => {
+  const cases = [
+    ['ELASTIC', { amp: 90, stiff: 65, settle: 25 }],
+    ['ELASTIC', { amp: 400, stiff: 100, settle: 0, main: 0 }],
+    ['BOUNCE', { bounce: 80, heavy: 20, throw: 0.3, first: 60 }],
+    ['BEZIER', { seg4: [0.3, 1.6, 0.6, 1] }],
+    ['ELASTIC', { mode: 'attack', overshoot: 1.2 }],
+    ['ELASTIC', { mode: 'attack' }],
+    ['ELASTIC', { mode: 'return', overshoot: 1.5 }]
+  ];
+  cases.forEach(([kind, extra], caseIndex) => {
+    SWEEP_DT.concat([300]).forEach((dt) => {
+      const label = `INOUT(${kind}#${caseIndex}, dt=${dt})`;
+      const out = physics.plan(kind, 1, dt, Object.assign({ side: 'OUT' }, extra));
+      const inout = physics.plan(kind, 1, dt, Object.assign({ side: 'INOUT' }, extra));
+      const lower = physics.plan(kind, 1, dt, Object.assign({ side: 'inout' }, extra));
+      assert.ok(out && inout, `${label}: both OUT and INOUT must exist`);
+      assertPlansClose(lower, inout, 0, `${label} lowercase side`);
+      assert.notDeepStrictEqual(inout, out, `${label}: INOUT must not be byte-identical to OUT`);
+      assertGeometry(inout, dt, label);
+      assert.ok(inout.keys.length <= physics.MAX_PLAN_KEYS, `${label}: <= 64 keys`);
+
+      // Exact midpoint key at dt/2 with value 0.5 and mirrored handles (C1).
+      const midIndex = inout.keys.findIndex((key) => Math.abs(key.t - dt / 2) < 1e-12);
+      assert.ok(midIndex >= 0, `${label}: midpoint key at dt/2`);
+      const mid = inout.keys[midIndex];
+      close(mid.t, dt / 2, 1e-12, `${label} midpoint t`);
+      close(mid.v, 0.5, 1e-12, `${label} midpoint v`);
+      close(mid.hl[0], -mid.hr[0], 1e-12, `${label} midpoint hl[0] = -hr[0]`);
+      close(mid.hl[1], -mid.hr[1], 1e-12, `${label} midpoint hl[1] = -hr[1]`);
+      inout.keys.forEach((key, i) => {
+        if (i < midIndex) assert.ok(key.t < dt / 2, `${label}: IN key ${i} before midpoint`);
+        if (i > midIndex) assert.ok(key.t > dt / 2, `${label}: OUT key ${i} after midpoint`);
+      });
+
+      // Parametric C1 + equal dy/dx slope across the midpoint on exported segments,
+      // and exact endpoint values (0 at x=0, 0.5 at x=0.5, 1 at x=1).
+      const segments = physics.planToSegments(inout, dt, 1);
+      assert.ok(model.validSegments(segments), `${label}: validSegments`);
+      close(segments[0][0][0], 0, 0, `${label} start x`);
+      close(segments[0][0][1], 0, 0, `${label} start y`);
+      close(segments[segments.length - 1][3][0], 1, 0, `${label} end x`);
+      close(segments[segments.length - 1][3][1], 1, 0, `${label} end y`);
+      const segIndex = segments.findIndex((seg) => Math.abs(seg[3][0] - 0.5) < 1e-12);
+      assert.ok(segIndex >= 0 && segIndex + 1 < segments.length, `${label}: segment boundary at x=0.5`);
+      const left = segments[segIndex];
+      const right = segments[segIndex + 1];
+      close(left[3][1], 0.5, 1e-12, `${label} segment midpoint y`);
+      for (let axis = 0; axis < 2; axis += 1) {
+        close(cubicDeriv(left, 1, axis), cubicDeriv(right, 0, axis), 1e-12, `${label} parametric C1 axis ${axis}`);
+      }
+      close(multiYAtX(segments, 0), 0, 1e-12, `${label} y(0)`);
+      close(multiYAtX(segments, 0.5), 0.5, 1e-12, `${label} y(0.5)`);
+      close(multiYAtX(segments, 1), 1, 1e-12, `${label} y(1)`);
+
+      // INOUT is symmetric under time/value mirroring.
+      assertPlansClose(physics.mirror(inout, 1, dt), inout, 1e-12, `${label} mirror symmetry`);
+    });
+  });
+});
+
+test('INOUT maps mirrored half onto [0, dt/2]x[0, 0.5] and OUT half onto [dt/2, dt]x[0.5, 1]', () => {
+  const builders = [
+    ['ELASTIC', physics.boundOut, { amp: 120, stiff: 60, settle: 40 }],
+    ['BOUNCE', physics.ballOut, { bounce: 70, heavy: 30 }],
+    ['ELASTIC', physics.attackOut, { mode: 'attack', overshoot: 1 }],
+    ['ELASTIC', physics.returnOut, { mode: 'return', overshoot: 1.25 }]
+  ];
+  builders.forEach(([kind, builder, params], index) => {
+    [4, 5, 24, 61].forEach((dt) => {
+      const label = `halves(${kind}#${index}, dt=${dt})`;
+      const halfDt = dt / 2;
+      const half = builder(0.5, halfDt, params);
+      const expected = physics.composeInOut(half, 1, dt);
+      const actual = physics.plan(kind, 1, dt, Object.assign({ side: 'INOUT' }, params));
+      assertPlansClose(actual, expected, 1e-12, label);
+      // Every OUT-half key is the half-scale OUT key shifted by (+dt/2, +0.5).
+      const offset = actual.keys.length - half.keys.length;
+      half.keys.forEach((key, i) => {
+        const shifted = actual.keys[offset + i];
+        close(shifted.t, halfDt + key.t, 1e-12, `${label} out key ${i} t`);
+        close(shifted.v, 0.5 + key.v, 1e-12, `${label} out key ${i} v`);
+        const mirrored = actual.keys[half.keys.length - 1 - i];
+        close(mirrored.t, halfDt - key.t, 1e-12, `${label} in key ${i} t`);
+        close(mirrored.v, 0.5 - key.v, 1e-12, `${label} in key ${i} v`);
+      });
+    });
+  });
+  // Negative / scaled deltas hit dv / 2 at the midpoint; degenerate amp stays null on every side.
+  const negative = physics.plan('ELASTIC', -2, 30, { side: 'INOUT' });
+  assertGeometry(negative, 30, 'INOUT negative dv');
+  const negMid = negative.keys.find((key) => Math.abs(key.t - 15) < 1e-12);
+  close(negMid.v, -1, 1e-12, 'INOUT negative midpoint');
+  assert.strictEqual(physics.plan('ELASTIC', 1, 30, { side: 'INOUT', amp: 0 }), null, 'INOUT amp=0');
+  assert.strictEqual(physics.plan('ELASTIC', 1, 2, { side: 'INOUT', amp: 0 }), null, 'INOUT dt=2 amp=0');
+  // Unknown sides still fall back to OUT.
+  assertPlansClose(
+    physics.plan('ELASTIC', 1, 30, { side: 'SIDEWAYS' }),
+    physics.plan('ELASTIC', 1, 30, { side: 'OUT' }),
+    0,
+    'unknown side falls back to OUT'
+  );
+});
+
+test('four easing wheel modes produce finite, endpoint-exact, monotonic-time plans', () => {
+  const modes = ['linear', 'attack', 'return', 'yoyo'];
+  const sides = ['OUT', 'IN', 'INOUT'];
+  modes.forEach((mode) => {
+    sides.forEach((side) => {
+      SWEEP_DT.forEach((dt) => {
+        [0, 1.5].forEach((overshoot) => {
+          const label = `mode=${mode} side=${side} dt=${dt} os=${overshoot}`;
+          const params = { mode, side, overshoot, hold: 0.25 };
+          const plan = physics.plan('ELASTIC', 1, dt, params);
+          assert.ok(plan, `${label}: plan must exist`);
+          assertGeometry(plan, dt, label);
+          const endValue = mode === 'yoyo' ? 0 : 1;
+          const segments = physics.planToSegments(plan, dt, endValue);
+          assert.ok(Array.isArray(segments) && segments.length >= 1, `${label}: segments`);
+          assert.ok(model.validSegments(normalizedEndpoints(segments)), `${label}: validSegments`);
+          close(segments[0][0][1], 0, 0, `${label} exact start value`);
+          close(segments[segments.length - 1][3][1], endValue, 0, `${label} exact end value`);
+          close(multiYAtX(segments, 0), 0, 1e-12, `${label} y(0)`);
+          close(multiYAtX(segments, 1), endValue, 1e-12, `${label} y(1)`);
+          // params.mode wins regardless of the physics family.
+          assertPlansClose(physics.plan('BOUNCE', 1, dt, params), plan, 0, `${label} family-independent`);
+        });
+      });
+    });
+  });
+});
+
+test('linear mode is a straight interpolation with no extra keys', () => {
+  ['OUT', 'IN', 'INOUT'].forEach((side) => {
+    const plan = physics.plan('ELASTIC', 1, 48, { mode: 'linear', side });
+    assertHostPayload(plan, 48, `linear ${side}`);
+    assert.strictEqual(plan.keys.length, 0, `linear ${side}: no extra keys`);
+    assert.deepStrictEqual(plan.start, [0, 0]);
+    assert.deepStrictEqual(plan.end, [0, 0]);
+    const segments = physics.planToSegments(plan, 48, 1);
+    assert.ok(model.validSegments(segments), `linear ${side}: validSegments`);
+    for (let i = 0; i <= 32; i += 1) {
+      const u = i / 32;
+      close(multiYAtX(segments, u), u, 1e-12, `linear ${side} y(${u})`);
+    }
+  });
+  assertPlansClose(physics.plan('LINEAR', 1, 48, {}), physics.plan('ELASTIC', 1, 48, { mode: 'linear' }), 0, 'LINEAR kind alias');
+});
+
+test('attack mode is front-loaded with strong settle and optional overshoot', () => {
+  const clean = physics.plan('ELASTIC', 1, 60, { mode: 'attack' });
+  assertGeometry(clean, 60, 'attack clean');
+  const cleanSegs = physics.planToSegments(clean, 60, 1);
+  let previous = 0;
+  for (let i = 1; i <= 64; i += 1) {
+    const y = multiYAtX(cleanSegs, i / 64);
+    assert.ok(y >= previous - 1e-12, `attack clean must be monotone at ${i}`);
+    assert.ok(y <= 1 + 1e-12, `attack clean must not overshoot at ${i}`);
+    previous = y;
+  }
+  assert.ok(multiYAtX(cleanSegs, 0.25) > 0.5, 'attack clean is front-loaded (y(0.25) > 0.5)');
+  assert.ok(multiYAtX(cleanSegs, 0.9) > 0.97, 'attack clean settles strongly (y(0.9) > 0.97)');
+
+  const over = physics.plan('ELASTIC', 1, 60, { mode: 'attack', overshoot: 1.5 });
+  assertGeometry(over, 60, 'attack overshoot');
+  assert.ok(over.keys.some((key) => key.v > 1.2), 'attack overshoot exceeds target');
+  close(over.keys[0].v, 1, 1e-12, 'attack crosses target exactly');
+  const overSegs = physics.planToSegments(over, 60, 1);
+  assert.ok(multiYAtX(overSegs, 0.25) > 0.5, 'attack overshoot stays front-loaded');
+  close(multiYAtX(overSegs, 1), 1, 1e-12, 'attack overshoot lands on target');
+  assertPlansClose(physics.plan('ATTACK', 1, 60, { overshoot: 1.5 }), over, 0, 'ATTACK kind alias');
+  assertPlansClose(physics.plan('ELASTIC', 1, 60, { mode: 'ATTACK', overshoot: 1.5 }), over, 0, 'case-insensitive mode');
+});
+
+test('return mode overshoots past the target then returns onto it', () => {
+  const base = physics.plan('ELASTIC', 1, 60, { mode: 'return' });
+  assertGeometry(base, 60, 'return default');
+  const peak = Math.max.apply(null, base.keys.map((key) => key.v));
+  assert.ok(peak > 1.05, `return default must overshoot target (peak=${peak})`);
+  close(base.keys[0].v, 1, 1e-12, 'return crosses target exactly');
+  const segs = physics.planToSegments(base, 60, 1);
+  assert.ok(multiYAtX(segs, 0.85) > 1, 'return is still above target at 85%');
+  close(multiYAtX(segs, 1), 1, 1e-12, 'return lands exactly on target');
+
+  const small = physics.plan('ELASTIC', 1, 60, { mode: 'return', overshoot: 0.5 });
+  const large = physics.plan('ELASTIC', 1, 60, { mode: 'return', overshoot: 2 });
+  const peakOf = (pl) => Math.max.apply(null, pl.keys.map((key) => key.v));
+  assert.ok(peakOf(small) < peakOf(base) && peakOf(base) < peakOf(large), 'return overshoot scales peak');
+
+  const flat = physics.plan('ELASTIC', 1, 60, { mode: 'return', overshoot: 0 });
+  assertGeometry(flat, 60, 'return overshoot=0');
+  const flatSegs = physics.planToSegments(flat, 60, 1);
+  for (let i = 0; i <= 32; i += 1) {
+    const y = multiYAtX(flatSegs, i / 32);
+    assert.ok(y >= -1e-12 && y <= 1 + 1e-12, `return overshoot=0 stays in [0, 1] at ${i}`);
+  }
+  // Mirrored IN return dips below 0 before accelerating into the target.
+  const inPlan = physics.plan('ELASTIC', 1, 60, { mode: 'return', side: 'IN' });
+  assertGeometry(inPlan, 60, 'return IN');
+  assert.ok(inPlan.keys.some((key) => key.v < 0), 'return IN anticipates below 0');
+  assertPlansClose(physics.plan('RETURN', 1, 60, {}), base, 0, 'RETURN kind alias');
+});
+
+test('yoyo mode goes to a configurable peak, holds flat, and returns to start', () => {
+  const plain = physics.plan('ELASTIC', 1, 60, { mode: 'yoyo' });
+  assertGeometry(plain, 60, 'yoyo default');
+  assert.strictEqual(plain.keys.length, 1, 'yoyo without hold uses one peak key');
+  close(plain.keys[0].v, 1, 1e-12, 'yoyo default peak hits target');
+  const plainSegs = physics.planToSegments(plain, 60, 0);
+  close(multiYAtX(plainSegs, 0), 0, 1e-12, 'yoyo starts at 0');
+  close(multiYAtX(plainSegs, 1), 0, 1e-12, 'yoyo returns to 0');
+  assert.ok(multiYAtX(plainSegs, plain.keys[0].t / 60) > 0.99, 'yoyo reaches peak');
+
+  const held = physics.plan('ELASTIC', 1, 60, { mode: 'yoyo', hold: 0.3, peak: 1.5 });
+  assertGeometry(held, 60, 'yoyo hold');
+  assert.strictEqual(held.keys.length, 2, 'yoyo with hold uses two peak keys');
+  close(held.keys[0].v, 1.5, 1e-12, 'yoyo peak scales');
+  close(held.keys[1].v, 1.5, 1e-12, 'yoyo hold stays at peak');
+  close(held.keys[1].t - held.keys[0].t, 18, 1e-12, 'yoyo hold span = hold * dt');
+  const heldSegs = physics.planToSegments(held, 60, 0);
+  for (let i = 0; i <= 16; i += 1) {
+    const u = (held.keys[0].t + (held.keys[1].t - held.keys[0].t) * (i / 16)) / 60;
+    close(multiYAtX(heldSegs, u), 1.5, 1e-12, `yoyo flat hold at ${u}`);
+  }
+  close(multiYAtX(heldSegs, 1), 0, 1e-12, 'yoyo hold returns to 0');
+
+  // INOUT yoyo is time-symmetric about dt / 2.
+  const sym = physics.plan('ELASTIC', 1, 60, { mode: 'yoyo', side: 'INOUT', hold: 0.2 });
+  assertGeometry(sym, 60, 'yoyo INOUT');
+  close(sym.keys[0].t + sym.keys[1].t, 60, 1e-12, 'yoyo INOUT symmetric peak times');
+  close(sym.start[0], -sym.end[0], 1e-12, 'yoyo INOUT symmetric endpoint handles');
+  assert.strictEqual(physics.plan('ELASTIC', 1, 60, { mode: 'yoyo', peak: 0 }), null, 'yoyo peak=0 is degenerate');
+  assertPlansClose(physics.plan('YOYO', 1, 60, { hold: 0.3, peak: 1.5 }), held, 0, 'YOYO kind alias');
+});
+
+test('omitted mode preserves legacy plans and unknown mode is refused with a reason', () => {
+  assertPlansClose(physics.plan('ELASTIC', 1, 30, { amp: 80, stiff: 60, settle: 40 }), physics.boundOut(1, 30, { amp: 80, stiff: 60, settle: 40 }), 0, 'legacy elastic');
+  assertPlansClose(physics.plan('BOUNCE', 1, 30, { bounce: 60 }), physics.ballOut(1, 30, { bounce: 60 }), 0, 'legacy bounce');
+  assertPlansClose(physics.plan('ELASTIC', 1, 30, { mode: '' }), physics.boundOut(1, 30, {}), 0, 'empty mode = legacy');
+  const unknown = physics.planDetailed('ELASTIC', 1, 30, { mode: 'wobble' });
+  assert.strictEqual(unknown.plan, null);
+  assert.strictEqual(unknown.reason, physics.REASONS.UNKNOWN_MODE);
+  assert.strictEqual(physics.planDetailed('NOPE', 1, 30, {}).reason, physics.REASONS.UNKNOWN_KIND);
+  assert.strictEqual(physics.planDetailed('ELASTIC', 0, 30, {}).reason, physics.REASONS.INVALID_DELTA);
+  assert.strictEqual(physics.planDetailed('ELASTIC', 1, 30, { amp: 0 }).reason, physics.REASONS.DEGENERATE);
+  assert.strictEqual(physics.planDetailed('BEZIER', 1, 30, { seg4: [0.4, 0, 0.6, 1] }).reason, physics.REASONS.NO_SPLIT_NEEDED);
+  assert.strictEqual(physics.planDetailed('BEZIER', 1, 30, { seg4: [0.4, 0] }).reason, physics.REASONS.INVALID_BEZIER);
+});
+
+test('framesFromSpan is exact and unknown dt never falls back to a 2s guess', () => {
+  assert.strictEqual(physics.framesFromSpan(2, 30), 60);
+  assert.strictEqual(physics.framesFromSpan(1.6, 25), 40);
+  assert.strictEqual(physics.framesFromSpan(100 / 30, 30), 100);
+  assert.strictEqual(physics.framesFromSpan(10, 29.97), 300);
+  assert.strictEqual(physics.framesFromSpan(0.1, 24), 2);
+  assert.strictEqual(physics.framesFromSpan(5, 60), 300);
+  [
+    [null, 30], [undefined, 30], ['', 30], [NaN, 30], [Infinity, 30], [0, 30], [-2, 30],
+    [2, null], [2, undefined], [2, NaN], [2, 0], [2, -30], [2, Infinity],
+    [0.01, 30], [0.5, 1], [1 / 24, 24]
+  ].forEach(([span, fps]) => {
+    assert.strictEqual(physics.framesFromSpan(span, fps), null, `framesFromSpan(${span}, ${fps}) must be null`);
+  });
+  assert.deepStrictEqual(physics.framesFromSpanDetailed(1.5, 30), { frames: 45, reason: null });
+  assert.strictEqual(physics.framesFromSpanDetailed(null, 30).reason, physics.REASONS.INVALID_SPAN);
+  assert.strictEqual(physics.framesFromSpanDetailed(2, null).reason, physics.REASONS.INVALID_FPS);
+  assert.strictEqual(physics.framesFromSpanDetailed(0.01, 30).reason, physics.REASONS.SPAN_TOO_SHORT);
+
+  // Planner refuses to guess when dt is unknown (no silent 2s / 60-frame assumption).
+  [null, undefined].forEach((dt) => {
+    const detailed = physics.planDetailed('ELASTIC', 1, dt, {});
+    assert.strictEqual(detailed.plan, null, `unknown dt=${dt} must not plan`);
+    assert.strictEqual(detailed.reason, physics.REASONS.INVALID_SPAN);
+    assert.strictEqual(physics.plan('ELASTIC', 1, dt, { fps: 30 }), null, 'fps without span stays unknown');
+    assert.strictEqual(physics.planDetailed('ELASTIC', 1, dt, { spanSec: 1.5 }).reason, physics.REASONS.INVALID_FPS);
+  });
+  // Explicit spanSec + fps resolves exactly when dtFrames is omitted, never overriding a bad explicit dt.
+  assertPlansClose(
+    physics.plan('ELASTIC', 1, null, { spanSec: 1.5, fps: 30 }),
+    physics.plan('ELASTIC', 1, 45, {}),
+    0,
+    'spanSec + fps resolves 45 frames'
+  );
+  assert.strictEqual(physics.plan('ELASTIC', 1, 1, { spanSec: 1.5, fps: 30 }), null, 'explicit invalid dt is not overridden');
+});
+
+test('overshoot param (0..2) drives elastic, bezier and return plans with safe clamping', () => {
+  // Elastic: default 1 is byte-identical; 2 doubles the first overshoot peak; 0 removes it.
+  const eBase = physics.boundOut(1, 60, { amp: 100 });
+  const eOne = physics.boundOut(1, 60, { amp: 100, overshoot: 1 });
+  const eTwo = physics.boundOut(1, 60, { amp: 100, overshoot: 2 });
+  const eHalf = physics.boundOut(1, 60, { amp: 100, overshoot: 0.5 });
+  assertPlansClose(eOne, eBase, 0, 'elastic overshoot=1 identical to omitted');
+  close(eTwo.keys[1].v - 1, 2 * (eBase.keys[1].v - 1), 1e-12, 'elastic overshoot=2 doubles first peak');
+  close(eHalf.keys[1].v - 1, 0.5 * (eBase.keys[1].v - 1), 1e-12, 'elastic overshoot=0.5 halves first peak');
+  assertGeometry(eTwo, 60, 'elastic overshoot=2');
+  assert.strictEqual(physics.boundOut(1, 60, { amp: 100, overshoot: 0 }), null, 'elastic overshoot=0');
+  assert.strictEqual(physics.boundOut(1, 60, { amp: 100, overshoot: -3 }), null, 'elastic overshoot clamps to 0');
+  assertPlansClose(physics.boundOut(1, 60, { amp: 100, overshoot: 99 }), eTwo, 0, 'elastic overshoot clamps to 2');
+  assertPlansClose(physics.boundOut(1, 60, { amp: 100, overshoot: NaN }), eBase, 0, 'elastic NaN overshoot -> default');
+  assertPlansClose(physics.boundOut(1, 60, { amp: 100, overshoot: Infinity }), eBase, 0, 'elastic Infinity overshoot -> default');
+
+  // Bezier: overshoot scales excursion beyond the [0, 1] chord.
+  const seg = [0.3, 1.6, 0.6, 1];
+  const bBase = physics.bezierPlan(seg, 40, 1);
+  const bOne = physics.bezierPlan(seg, 40, 1, { overshoot: 1 });
+  const bTwo = physics.bezierPlan(seg, 40, 1, { overshoot: 2 });
+  const bThirdArg = physics.bezierPlan(seg, 40, { overshoot: 2 });
+  assertPlansClose(bOne, bBase, 0, 'bezier overshoot=1 identical');
+  assertPlansClose(bThirdArg, bTwo, 0, 'bezier params as 3rd argument');
+  assertGeometry(bTwo, 40, 'bezier overshoot=2');
+  assert.ok(Math.max.apply(null, bTwo.keys.map((k) => k.v)) > Math.max.apply(null, bBase.keys.map((k) => k.v)), 'bezier overshoot=2 raises peak');
+  assert.strictEqual(physics.bezierPlan(seg, 40, 1, { overshoot: 0 }), null, 'bezier overshoot=0 needs no split');
+  assertPlansClose(physics.bezierPlan(seg, 40, 1, { overshoot: 50 }), bTwo, 0, 'bezier overshoot clamps to 2');
+  const bExtreme = physics.bezierPlan([0.05, 8, 0.95, 8], 40, 1, { overshoot: 2 });
+  assertGeometry(bExtreme, 40, 'bezier extreme overshoot');
+  assert.ok(model.validSegments(physics.planToSegments(bExtreme, 40, 1)), 'bezier extreme stays inside canvas');
+  const bPlan = physics.plan('BEZIER', 1, 40, { overshoot: 1.5 });
+  assertGeometry(bPlan, 40, 'plan BEZIER default curve');
+  assertPlansClose(physics.plan('BEZIER', 2, 40, { seg4: seg, overshoot: 1.5 }), physics.plan('BEZIER', 2, 40, { points: seg, overshoot: 1.5 }), 0, 'points alias');
+});
+
+test('amp ceiling is 400 with safe clamping', () => {
+  const a100 = physics.boundOut(1, 60, { amp: 100 });
+  const a400 = physics.boundOut(1, 60, { amp: 400 });
+  assertGeometry(a400, 60, 'amp=400');
+  close(a400.keys[1].v - 1, 4 * (a100.keys[1].v - 1), 1e-12, 'amp=400 quadruples first peak vs 100');
+  assertPlansClose(physics.boundOut(1, 60, { amp: 401 }), a400, 0, 'amp=401 clamps to 400');
+  assertPlansClose(physics.boundOut(1, 60, { amp: 1e9 }), a400, 0, 'amp=1e9 clamps to 400');
+  assertPlansClose(physics.boundOut(1, 60, { amp: Infinity }), a100, 0, 'amp=Infinity falls back to 100');
+  SWEEP_DT.forEach((dt) => {
+    const extreme = physics.plan('ELASTIC', 1, dt, { amp: 400, overshoot: 2, stiff: 100, settle: 0 });
+    assertGeometry(extreme, dt, `amp=400 os=2 dt=${dt}`);
+    const segments = physics.planToSegments(extreme, dt, 1);
+    assert.ok(model.validSegments(segments), `amp=400 os=2 dt=${dt}: inside canvas limits`);
+    const inout = physics.plan('ELASTIC', 1, dt, { amp: 400, overshoot: 2, side: 'INOUT' });
+    assertGeometry(inout, dt, `amp=400 os=2 INOUT dt=${dt}`);
+  });
+});
+
+test('300+ combination sweep: 0 exceptions, 0 NaN, every plan valid', () => {
+  const kinds = ['ELASTIC', 'BOUNCE', 'BEZIER'];
+  const modes = [undefined, 'linear', 'attack', 'return', 'yoyo'];
+  const sides = ['OUT', 'IN', 'INOUT'];
+  const amps = [0, 100, 400, 1000, NaN];
+  const overshoots = [0, 0.5, 1, 2, 99, -3, NaN, Infinity];
+  let total = 0;
+  let planned = 0;
+  let refused = 0;
+  kinds.forEach((kind) => {
+    modes.forEach((mode) => {
+      sides.forEach((side) => {
+        SWEEP_DT.forEach((dt) => {
+          amps.forEach((amp, ai) => {
+            overshoots.forEach((overshoot, oi) => {
+              total += 1;
+              const label = `sweep#${total}(${kind},${mode},${side},dt=${dt},amp=${amp},os=${overshoot})`;
+              const params = {
+                side,
+                amp,
+                overshoot,
+                stiff: (ai * 25) % 101,
+                settle: (oi * 15) % 101,
+                bounce: (oi * 20) % 101,
+                heavy: (ai * 30) % 101,
+                hold: (oi % 5) * 0.25,
+                peak: (oi % 4) * 0.75
+              };
+              if (mode !== undefined) params.mode = mode;
+              let detailed;
+              try {
+                detailed = physics.planDetailed(kind, 1, dt, params);
+              } catch (error) {
+                assert.fail(`${label} threw: ${error && error.stack ? error.stack : error}`);
+              }
+              assertAllFinite(detailed, `${label}.detailed`);
+              if (detailed.plan === null) {
+                refused += 1;
+                assert.ok(typeof detailed.reason === 'string' && detailed.reason.length > 0, `${label}: null plan must carry a reason`);
+                return;
+              }
+              planned += 1;
+              assert.strictEqual(detailed.reason, null, `${label}: non-null plan has null reason`);
+              assertGeometry(detailed.plan, dt, label);
+              const endValue = mode === 'yoyo' ? 0 : 1;
+              const segments = physics.planToSegments(detailed.plan, dt, endValue);
+              assert.ok(Array.isArray(segments) && segments.length >= 1, `${label}: segments`);
+              assertAllFinite(segments, `${label}.segments`);
+              assert.ok(model.validSegments(normalizedEndpoints(segments)), `${label}: validSegments`);
+            });
+          });
+        });
+      });
+    });
+  });
+  assert.ok(total >= 300, `sweep must cover at least 300 combinations (ran ${total})`);
+  assert.ok(planned > refused, `most sweep combinations should plan (planned=${planned}, refused=${refused})`);
+  process.stdout.write(`# sweep: ${total} combinations, ${planned} planned, ${refused} refused with reason\n`);
 });
 
 process.stdout.write(`1..${passed}\n`);

@@ -26,6 +26,7 @@
     ampValue: $('ampValue'), freqValue: $('freqValue'), corValue: $('corValue'), periodValue: $('periodValue'),
     stiff: $('stiffSlider'), settle: $('settleSlider'), heavy: $('heavySlider'), firstBounce: $('firstBounceSlider'),
     stiffValue: $('stiffValue'), settleValue: $('settleValue'), heavyValue: $('heavyValue'), firstBounceValue: $('firstBounceValue'),
+    easeModeGroup: $('easeModeGroup'), overshoot: $('overshootSlider'), overshootValue: $('overshootValue'),
     sparseKeys: $('sparseKeysToggle'),
     preview: $('previewCanvas'), previewPlay: $('previewPlayBtn'), previewDuration: $('previewDuration'),
     doneSettings: $('doneSettingsBtn'), importPresets: $('importPresetsBtn'), exportPresets: $('exportPresetsBtn'), presetFile: $('presetFileInput'), exportPath: $('presetExportPath'),
@@ -38,13 +39,14 @@
     multiModal: $('multiPointModal'), multiMessage: $('multiPointMessage'), multiClose: $('multiPointClose'),
     multiCancel: $('multiPointCancel'), multiSwitch: $('multiPointSwitch'),
     statusText: $('statusText'), healthDot: $('healthDot'),
-    toast: $('statusToast'), toastDot: $('toastDot'), toastText: $('toastText'), toastClose: $('toastClose')
+    toast: $('statusToast'), toastDot: $('toastDot'), toastText: $('toastText'), toastClose: $('toastClose'),
+    dragReadout: $('dragReadout'), livePreview: $('livePreviewToggle')
   };
 
   const DEFAULT_SETTINGS = {
     compact: false, location: 'right', language: 'zh-CN', showSpeed: true, autoInspect: true, presetSize: 80, reduceMotion: false,
     themeColor: '#4a90e2', themeBackground: '#222222', themeHandles: '#dcdcdc',
-    gridX: 4, gridY: 4, precision: 300, speedStrength: 0.28, sparse_keys: true
+    gridX: 4, gridY: 4, precision: 300, speedStrength: 0.28, sparse_keys: true, livePreview: false
   };
   let state = model.normalize({});
   let settings = loadSettings();
@@ -80,6 +82,20 @@
   let presetCanvases = new Map();
   let thumbnailSampleCache = new Map();
   let thumbnailFrame = 0;
+  let hoverTarget = null;
+  let livePreviewSupport = null;
+  let livePreviewTimer = null;
+  let livePreviewActive = false;
+  let livePreviewQueue = Promise.resolve();
+  let sliderGestureBefore = null;
+  let settingsClosing = false;
+  let settingsCloseTimer = 0;
+  let resetConfirm = null;
+  let presetDeleteArmed = false;
+  let presetDeleteTimer = 0;
+  let presetDeleteCancel = null;
+  let presetDropIndicator = null;
+  let cancelActivePresetDrag = null;
 
   function loadSettings() {
     let stored = {};
@@ -87,7 +103,7 @@
     const result = Object.assign({}, DEFAULT_SETTINGS, stored);
     result.location = ['right', 'left', 'top', 'bottom'].includes(result.location) ? result.location : 'right';
     result.language = i18n.normalizeLanguage(result.language);
-    ['compact', 'showSpeed', 'autoInspect', 'reduceMotion'].forEach((key) => { result[key] = Boolean(result[key]); });
+    ['compact', 'showSpeed', 'autoInspect', 'reduceMotion', 'livePreview'].forEach((key) => { result[key] = Boolean(result[key]); });
     result.sparse_keys = typeof stored.sparse_keys === 'boolean' ? stored.sparse_keys : DEFAULT_SETTINGS.sparse_keys;
     result.presetSize = model.clamp(Number(result.presetSize) || 80, 40, 104);
     result.gridX = Math.round(model.clamp(Number(result.gridX) || 4, 1, 20));
@@ -288,6 +304,12 @@
     updatePreviewButton();
   }
 
+  // Translate through VeloI18n and fall back to readable text when a key has not landed yet.
+  function t(key, fallback, params) {
+    const text = i18n.t(key, params);
+    return text === key && fallback !== undefined ? fallback : text;
+  }
+
   function clamp01(value) { return model.clamp(value, 0, 1); }
   function stateText() { return JSON.stringify({ format: 'velo-ae-curve', version: state.segments ? 2 : 1, state: model.serializable(state) }); }
   function sameState(other) { return JSON.stringify(model.serializable(other)) === JSON.stringify(model.serializable(state)); }
@@ -325,6 +347,27 @@
     return (Number.isFinite(number) ? number : 0.5).toFixed(2);
   }
 
+  // Easing-wheel helpers. Feature-detected so an older curve-model.js without EASE_MODES or
+  // state.ease_mode keeps behaving exactly as before.
+  function currentEaseMode() {
+    const modes = Array.isArray(model.EASE_MODES) ? model.EASE_MODES : ['standard', 'linear', 'attack', 'return', 'yoyo'];
+    const mode = state && state.ease_mode;
+    return typeof mode === 'string' && modes.includes(mode) ? mode : 'standard';
+  }
+
+  function wheelEaseActive(curveState) {
+    const target = curveState || state;
+    return Boolean(target && typeof target.ease_mode === 'string' && target.ease_mode !== 'standard');
+  }
+
+  // state.overshoot spans 0..2 (not 0..1), so physicsScalar() cannot be reused for it.
+  function overshootScalar(curveState) {
+    const fallback = Object.prototype.hasOwnProperty.call(model.DEFAULTS, 'overshoot') ? Number(model.DEFAULTS.overshoot) : 1;
+    const safeFallback = Number.isFinite(fallback) ? fallback : 1;
+    const raw = curveState && curveState.overshoot !== undefined ? Number(curveState.overshoot) : safeFallback;
+    return model.clamp(Number.isFinite(raw) ? raw : safeFallback, 0, 2);
+  }
+
   function sparseKeysEnabled() {
     return settings.sparse_keys !== false;
   }
@@ -335,15 +378,15 @@
   }
 
   function physicsOverlayKeys(curveState, dtFrames) {
-    if (!curveState || (curveState.mode !== 'elastic' && curveState.mode !== 'bounce')) return [];
+    if (!curveState || (curveState.mode !== 'elastic' && curveState.mode !== 'bounce' && !wheelEaseActive(curveState))) return [];
     if (!sparseKeysEnabled()) return [];
     const plan = physicsPlanFor(curveState, dtFrames);
-    if (physicsPlanState(plan) !== 'ready') return [];
+    if (!physicsPlanReady(plan)) return [];
     return plan.keys.filter((key) => key.t >= 0 && key.t <= dtFrames);
   }
 
   function drawPhysicsOverlay(ctx, metrics) {
-    if (state.mode !== 'elastic' && state.mode !== 'bounce') return;
+    if (state.mode !== 'elastic' && state.mode !== 'bounce' && !wheelEaseActive(state)) return;
     if (!sparseKeysEnabled()) return;
     if (settings.compact || metrics.width < 120 || metrics.height < 90) return;
     const dtFrames = overlaySpanFrames();
@@ -518,6 +561,19 @@
         const y = top + height * i / settings.gridY;
         drawLine(ctx, [[left, y], [left + width, y]], '#303030', 1);
       }
+      if (metrics.valueRange && typeof ctx.fillRect === 'function') {
+        const bottom = top + height;
+        const oneY = model.clamp(toY(1, metrics.valueRange, metrics), top, bottom);
+        const zeroY = model.clamp(toY(0, metrics.valueRange, metrics), top, bottom);
+        ctx.fillStyle = 'rgba(255,255,255,0.025)';
+        if (oneY > top) ctx.fillRect(left, top, width, oneY - top);
+        if (zeroY < bottom) ctx.fillRect(left, zeroY, width, bottom - zeroY);
+        const dashed = typeof ctx.save === 'function' && typeof ctx.setLineDash === 'function';
+        if (dashed) { ctx.save(); ctx.setLineDash([4, 4]); }
+        drawLine(ctx, [[left, oneY], [left + width, oneY]], '#484848', 1);
+        drawLine(ctx, [[left, zeroY], [left + width, zeroY]], '#484848', 1);
+        if (dashed) ctx.restore();
+      }
     }
     ctx.strokeStyle = '#484848';
     ctx.lineWidth = 1;
@@ -568,18 +624,41 @@
     ctx.stroke();
   }
 
-  function drawAnchor(ctx, x, y) {
-    ctx.fillStyle = settings.themeHandles;
+  function nearPoint(x, y, px, py) {
+    return Number.isFinite(px) && Number.isFinite(py) && Math.hypot(px - x, py - y) < 1.5;
+  }
+
+  function pointInteraction(x, y) {
+    if (drag && nearPoint(x, y, drag.handleX, drag.handleY)) return 'drag';
+    if (hoverTarget && nearPoint(x, y, hoverTarget.x, hoverTarget.y)) return 'hover';
+    return '';
+  }
+
+  function drawHoverRing(ctx, x, y) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, 8, 0, Math.PI * 2);
+    ctx.globalAlpha = 0.6;
+    ctx.strokeStyle = token('--btn-active-bg');
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawAnchor(ctx, x, y, active) {
+    if (active === 'hover' || active === 'drag') drawHoverRing(ctx, x, y);
+    ctx.fillStyle = active === 'drag' ? token('--btn-active-bg') : settings.themeHandles;
     ctx.fillRect(x - 3, y - 3, 6, 6);
   }
 
-  function drawHandle(ctx, x, y, square) {
+  function drawHandle(ctx, x, y, square, active) {
+    if (active === 'hover') drawHoverRing(ctx, x, y);
     ctx.beginPath();
     if (square) ctx.rect(x - 4, y - 4, 8, 8);
     else ctx.arc(x, y, 5, 0, Math.PI * 2);
-    ctx.fillStyle = settings.themeBackground;
+    ctx.fillStyle = active === 'drag' ? token('--btn-active-bg') : settings.themeBackground;
     ctx.fill();
-    ctx.strokeStyle = settings.themeHandles;
+    ctx.strokeStyle = active === 'drag' ? token('--btn-active-bg') : settings.themeHandles;
     ctx.lineWidth = 1.4;
     ctx.stroke();
   }
@@ -655,7 +734,7 @@
         });
       }
       anchors.forEach((anchor) => {
-        drawAnchor(ctx, anchor.point[0], anchor.point[1]);
+        drawAnchor(ctx, anchor.point[0], anchor.point[1], pointInteraction(anchor.point[0], anchor.point[1]));
         if (anchor.index === snappingIndex) {
           ctx.beginPath();
           ctx.arc(anchor.point[0], anchor.point[1], 9, 0, Math.PI * 2);
@@ -666,8 +745,8 @@
       });
       if (anchors.length) {
         anchors.forEach((anchor) => {
-          if (anchor.incoming) drawHandle(ctx, anchor.incoming[0], anchor.incoming[1], false);
-          if (anchor.outgoing) drawHandle(ctx, anchor.outgoing[0], anchor.outgoing[1], false);
+          if (anchor.incoming) drawHandle(ctx, anchor.incoming[0], anchor.incoming[1], false, pointInteraction(anchor.incoming[0], anchor.incoming[1]));
+          if (anchor.outgoing) drawHandle(ctx, anchor.outgoing[0], anchor.outgoing[1], false, pointInteraction(anchor.outgoing[0], anchor.outgoing[1]));
         });
       }
       return;
@@ -680,22 +759,22 @@
     if (points) {
       drawLine(ctx, [points.start, points.first], '#777777', 1);
       drawLine(ctx, [points.end, points.second], '#777777', 1);
-      drawHandle(ctx, points.first[0], points.first[1], false);
-      drawHandle(ctx, points.second[0], points.second[1], false);
+      drawHandle(ctx, points.first[0], points.first[1], false, pointInteraction(points.first[0], points.first[1]));
+      drawHandle(ctx, points.second[0], points.second[1], false, pointInteraction(points.second[0], points.second[1]));
     } else if (state.mode === 'elastic') {
       const gain = state.elastic_gain;
       const control = [metrics.left + (0.5 / state.frequency) * metrics.width, toY(state.direction === 'in' ? gain : 1 - gain, metrics.valueRange, metrics)];
       const decay = [metrics.left + metrics.width, toY((state.decay - 1) / 19, metrics.valueRange, metrics)];
       drawLine(ctx, [[control[0], metrics.top + metrics.height], control], '#555555', 1);
       drawLine(ctx, [[decay[0], metrics.top + metrics.height], decay], '#555555', 1);
-      drawHandle(ctx, control[0], control[1], true);
-      drawHandle(ctx, decay[0], decay[1], true);
+      drawHandle(ctx, control[0], control[1], true, pointInteraction(control[0], control[1]));
+      drawHandle(ctx, decay[0], decay[1], true, pointInteraction(decay[0], decay[1]));
     } else {
       const c = state.restitution;
       const x = state.bounce_period * (c + 1) * 0.5;
       const point = [metrics.left + x * metrics.width, toY(1 - c * c, metrics.valueRange, metrics)];
       drawLine(ctx, [[point[0], metrics.top + metrics.height], point], '#555555', 1);
-      drawHandle(ctx, point[0], point[1], false);
+      drawHandle(ctx, point[0], point[1], false, pointInteraction(point[0], point[1]));
     }
   }
 
@@ -860,6 +939,92 @@
     }
   }
 
+  const PHYSICS_SLIDER_ALIASES = {
+    amp: ['elastic_gain', 'amplitude', 'amp', 'gain'],
+    freq: ['frequency', 'freq'],
+    stiff: ['stiff', 'stiffness'],
+    settle: ['settle', 'damping'],
+    cor: ['restitution', 'cor'],
+    period: ['bounce_period', 'period'],
+    heavy: ['heavy', 'mass'],
+    firstBounce: ['first_bounce', 'firstBounce'],
+    overshoot: ['overshoot']
+  };
+
+  function physicsControlActive(controls, aliases) {
+    if (Array.isArray(controls)) return aliases.some((name) => controls.includes(name));
+    if (!controls || typeof controls !== 'object') return true;
+    for (let i = 0; i < aliases.length; i += 1) {
+      if (Object.prototype.hasOwnProperty.call(controls, aliases[i])) return Boolean(controls[aliases[i]]);
+    }
+    return true;
+  }
+
+  // Seat 3 reports which sliders actually affect the current mode/sparse combination; dead
+  // sliders are disabled and dimmed instead of silently doing nothing. Feature-detected so an
+  // older curve-model.js keeps every slider live.
+  function updatePhysicsControlAvailability() {
+    if (typeof model.activePhysicsControls !== 'function') return;
+    let controls = null;
+    try { controls = model.activePhysicsControls(state.mode, sparseKeysEnabled(), currentEaseMode()); } catch (error) { return; }
+    if (!controls) return;
+    Object.keys(PHYSICS_SLIDER_ALIASES).forEach((key) => {
+      const slider = ui[key];
+      if (!slider) return;
+      // overshoot is opt-in: an older curve-model that omits the flag leaves it inactive
+      // rather than showing a live slider that would not affect the curve.
+      const active = key === 'overshoot'
+        ? Boolean(!Array.isArray(controls) && typeof controls === 'object' && controls.overshoot === true)
+        : physicsControlActive(controls, PHYSICS_SLIDER_ALIASES[key]);
+      slider.disabled = !active;
+      slider.setAttribute('aria-disabled', String(!active));
+      const label = typeof slider.closest === 'function' ? slider.closest('label') : null;
+      if (!label) return;
+      label.classList.toggle('control-inactive', !active);
+      label.style.opacity = active ? '' : '0.42';
+    });
+  }
+
+  function updateRangeFill(element) {
+    if (!element || !element.style || typeof element.style.setProperty !== 'function') return;
+    const min = Number(element.min), max = Number(element.max), value = Number(element.value);
+    if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min || !Number.isFinite(value)) return;
+    element.style.setProperty('--fill', `${model.clamp((value - min) / (max - min) * 100, 0, 100)}%`);
+  }
+
+  function syncAllRangeFills() {
+    if (typeof document.querySelectorAll !== 'function') return;
+    document.querySelectorAll('input[type="range"]').forEach(updateRangeFill);
+  }
+
+  function setSwitch(element, checked) {
+    if (!element) return;
+    setChecked(element, checked);
+    element.setAttribute('aria-checked', String(Boolean(checked)));
+  }
+
+  function applySettings() {
+    setValue(ui.location, settings.location);
+    setValue(ui.language, settings.language);
+    setSwitch(ui.compact, settings.compact);
+    setSwitch(ui.speed, settings.showSpeed);
+    setSwitch(ui.autoInspect, settings.autoInspect);
+    setSwitch(ui.motion, settings.reduceMotion);
+    setSwitch(ui.sparseKeys, settings.sparse_keys);
+    setSwitch(ui.livePreview, settings.livePreview);
+    setValue(ui.presetSize, settings.presetSize);
+    setValue(ui.presetSizeValue, settings.presetSize);
+    setValue(ui.themeColor, settings.themeColor);
+    setValue(ui.themeBackground, settings.themeBackground);
+    setValue(ui.themeHandles, settings.themeHandles);
+    setValue(ui.gridX, settings.gridX);
+    setValue(ui.gridY, settings.gridY);
+    setValue(ui.precision, settings.precision);
+    setValue(ui.precisionValue, settings.precision);
+    setValue(ui.speedStrength, Math.round(settings.speedStrength * 100));
+    setValue(ui.speedStrengthValue, `${Math.round(settings.speedStrength * 100)}%`);
+  }
+
   function updateControls() {
     state = model.normalize(state);
     state.precision = settings.precision;
@@ -867,11 +1032,24 @@
     updateAnchorLayout();
     updateControlText();
     document.querySelectorAll('.mode-btn').forEach((button) => {
-      button.classList.toggle('active', button.dataset.mode === state.mode);
+      const active = button.dataset.mode === state.mode;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
     });
-    document.querySelectorAll('.view-btn').forEach((button) => button.classList.toggle('active', button.dataset.view === editView));
+    document.querySelectorAll('.view-btn').forEach((button) => {
+      const active = button.dataset.view === editView;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+    const easeMode = currentEaseMode();
+    document.querySelectorAll('.ease-mode-btn').forEach((button) => {
+      const active = button.dataset.easeMode === easeMode;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
     ui.viewGroup.hidden = state.mode !== 'bezier';
-    ui.direction.hidden = state.mode === 'bezier';
+    // Easing-wheel shapes honor In / Out / In Out in every curve mode, including Bezier.
+    ui.direction.hidden = state.mode === 'bezier' && easeMode === 'standard';
     ui.bezierPanel.hidden = state.mode !== 'bezier';
     ui.elasticPanel.hidden = state.mode !== 'elastic';
     ui.bouncePanel.hidden = state.mode !== 'bounce';
@@ -895,6 +1073,9 @@
     setValue(ui.settleValue, formatDecimal2(settle));
     setValue(ui.heavyValue, formatDecimal2(heavy));
     setValue(ui.firstBounceValue, formatDecimal2(firstBounce));
+    const overshoot = overshootScalar(state);
+    setValue(ui.overshoot, Math.round(overshoot * 100));
+    setValue(ui.overshootValue, formatDecimal2(overshoot));
     const jsonText = stateText();
     if (ui.json.value !== jsonText) ui.json.value = jsonText;
     ui.speedInfo.hidden = true;
@@ -910,25 +1091,12 @@
     window.VeloTheme.apply(settings);
     const presetBasis = `${['right', 'left'].includes(settings.location)
       ? Math.max(112, settings.presetSize * 2 + 30) : Math.max(112, settings.presetSize + 24)}px`;
-    if (ui.presetPanel.style.flexBasis !== presetBasis) ui.presetPanel.style.flexBasis = presetBasis;
-    setValue(ui.location, settings.location);
-    setValue(ui.language, settings.language);
-    setChecked(ui.compact, settings.compact);
-    setChecked(ui.speed, settings.showSpeed);
-    setChecked(ui.autoInspect, settings.autoInspect);
-    setChecked(ui.motion, settings.reduceMotion);
-    setChecked(ui.sparseKeys, settings.sparse_keys);
-    setValue(ui.presetSize, settings.presetSize);
-    setValue(ui.presetSizeValue, settings.presetSize);
-    setValue(ui.themeColor, settings.themeColor);
-    setValue(ui.themeBackground, settings.themeBackground);
-    setValue(ui.themeHandles, settings.themeHandles);
-    setValue(ui.gridX, settings.gridX);
-    setValue(ui.gridY, settings.gridY);
-    setValue(ui.precision, settings.precision);
-    setValue(ui.precisionValue, settings.precision);
-    setValue(ui.speedStrength, Math.round(settings.speedStrength * 100));
-    setValue(ui.speedStrengthValue, `${Math.round(settings.speedStrength * 100)}%`);
+    // A custom property lets the narrow-viewport media query override the basis; an inline
+    // flexBasis would win over every stylesheet rule.
+    setStyle(ui.presetPanel, '--preset-basis', presetBasis);
+    applySettings();
+    updatePhysicsControlAvailability();
+    syncAllRangeFills();
     settleMultiPointMotion();
     requestDraw();
   }
@@ -989,12 +1157,98 @@
     });
   }
 
-  function reorderPreset(source, target, entries) {
+  function capturePresetRects() {
+    const rects = new Map();
+    if (!ui.presetList || typeof ui.presetList.querySelectorAll !== 'function') return rects;
+    ui.presetList.querySelectorAll('.preset-item').forEach((item) => {
+      if (item.dataset && item.dataset.id && typeof item.getBoundingClientRect === 'function') {
+        rects.set(item.dataset.id, item.getBoundingClientRect());
+      }
+    });
+    return rects;
+  }
+
+  // FLIP: cards slide from their previous slot into the new order instead of snapping.
+  function animatePresetFlip(previousRects) {
+    if (!previousRects || !previousRects.size || multiPointReducedMotion()) return;
+    if (!ui.presetList || typeof ui.presetList.querySelectorAll !== 'function') return;
+    ui.presetList.querySelectorAll('.preset-item').forEach((item) => {
+      const first = previousRects.get(item.dataset.id);
+      if (!first || typeof item.animate !== 'function' || typeof item.getBoundingClientRect !== 'function') return;
+      const last = item.getBoundingClientRect();
+      const dx = first.left - last.left, dy = first.top - last.top;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+      item.animate(
+        [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }],
+        { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+      );
+    });
+  }
+
+  function ensurePresetDropIndicator() {
+    if (presetDropIndicator && presetDropIndicator.isConnected !== false) return presetDropIndicator;
+    if (!ui.presetList || typeof document.createElement !== 'function' || typeof ui.presetList.appendChild !== 'function') return null;
+    const line = document.createElement('div');
+    line.className = 'preset-drop-indicator';
+    line.setAttribute('aria-hidden', 'true');
+    line.hidden = true;
+    line.style.position = 'absolute';
+    line.style.height = '2px';
+    line.style.borderRadius = '1px';
+    line.style.pointerEvents = 'none';
+    line.style.zIndex = '3';
+    line.style.background = 'var(--btn-active-bg)';
+    ui.presetList.appendChild(line);
+    if (typeof getComputedStyle === 'function') {
+      const computed = getComputedStyle(ui.presetList);
+      if (computed && computed.position === 'static') ui.presetList.style.position = 'relative';
+    }
+    presetDropIndicator = line;
+    return line;
+  }
+
+  function showPresetDropIndicator(targetButton, after) {
+    const line = ensurePresetDropIndicator();
+    if (!line || !targetButton || !ui.presetList) return;
+    const listRect = ui.presetList.getBoundingClientRect();
+    const rect = targetButton.getBoundingClientRect();
+    const top = (after ? rect.bottom : rect.top) - listRect.top + (ui.presetList.scrollTop || 0) - 1;
+    line.style.left = `${Math.max(0, rect.left - listRect.left)}px`;
+    line.style.width = `${Math.max(0, rect.width)}px`;
+    line.style.top = `${Math.round(top)}px`;
+    line.hidden = false;
+  }
+
+  function hidePresetDropIndicator() {
+    if (presetDropIndicator) presetDropIndicator.hidden = true;
+  }
+
+  function dropAfterTarget(targetButton, clientY) {
+    if (!targetButton || typeof targetButton.getBoundingClientRect !== 'function') return false;
+    const rect = targetButton.getBoundingClientRect();
+    return clientY > rect.top + rect.height / 2;
+  }
+
+  function reorderPreset(source, target, entries, after) {
     if (!source || source === target || !entries.some((entry) => entry.id === source) || !entries.some((entry) => entry.id === target)) return;
+    const previousRects = capturePresetRects();
     presetOrder = entries.map((item) => item.id).filter((id) => id !== source);
-    presetOrder.splice(presetOrder.indexOf(target), 0, source);
+    const index = presetOrder.indexOf(target);
+    presetOrder.splice(after ? index + 1 : index, 0, source);
     storeArray('velo-ae-preset-order', presetOrder);
-    renderPresetList();
+    renderPresetList(previousRects);
+  }
+
+  // Native title tooltips on every card are noise; only truncated labels get one.
+  function syncPresetTooltips() {
+    if (!ui.presetList || typeof ui.presetList.querySelectorAll !== 'function') return;
+    ui.presetList.querySelectorAll('.preset-item').forEach((item) => {
+      const label = typeof item.querySelector === 'function' ? item.querySelector('.preset-label') : null;
+      if (!label) return;
+      if (label.scrollWidth > label.clientWidth) item.title = label.textContent;
+      else if (typeof item.removeAttribute === 'function') item.removeAttribute('title');
+      else item.title = '';
+    });
   }
 
   let presetPointerDrag = null;
@@ -1005,27 +1259,32 @@
     const pointerId = event.pointerId;
     let active = false;
     let targetId = null;
+    let dropAfter = false;
     presetPointerDrag = { pointerId, button };
     try { button.setPointerCapture(pointerId); } catch (error) { /* pointerup on the card remains available */ }
 
-    function clearTargets() {
-      ui.presetList.querySelectorAll('.drop-target').forEach((item) => item.classList.remove('drop-target'));
-    }
     function finish(cancelled, pointEvent) {
       if (!presetPointerDrag || presetPointerDrag.pointerId !== pointerId) return;
-      const target = pointEvent && document.elementFromPoint(pointEvent.clientX, pointEvent.clientY);
+      const target = !cancelled && pointEvent && document.elementFromPoint(pointEvent.clientX, pointEvent.clientY);
       const targetButton = target && target.closest('.preset-item');
-      if (targetButton && ui.presetList.contains(targetButton)) targetId = targetButton.dataset.id;
-      if (active && pointEvent) pointEvent.preventDefault();
+      if (targetButton && ui.presetList.contains(targetButton)) {
+        targetId = targetButton.dataset.id;
+        dropAfter = dropAfterTarget(targetButton, pointEvent.clientY);
+      } else if (!cancelled) {
+        targetId = null;
+      }
+      if (active && pointEvent && pointEvent.cancelable !== false) pointEvent.preventDefault();
       presetPointerDrag = null;
+      cancelActivePresetDrag = null;
       button.classList.remove('dragging');
-      clearTargets();
+      hidePresetDropIndicator();
       try { if (button.hasPointerCapture(pointerId)) button.releasePointerCapture(pointerId); } catch (error) { /* capture is optional */ }
       if (!active) return;
       suppressPresetClick = true;
       setTimeout(() => { suppressPresetClick = false; }, 0);
-      if (!cancelled) reorderPreset(entry.id, targetId, entries);
+      if (!cancelled) reorderPreset(entry.id, targetId, entries, dropAfter);
     }
+    cancelActivePresetDrag = () => finish(true);
     button.addEventListener('pointermove', (moveEvent) => {
       if (!presetPointerDrag || presetPointerDrag.pointerId !== pointerId) return;
       if (!active && Math.hypot(moveEvent.clientX - event.clientX, moveEvent.clientY - event.clientY) < 6) return;
@@ -1035,18 +1294,23 @@
       const target = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY);
       const targetButton = target && target.closest('.preset-item');
       targetId = targetButton && ui.presetList.contains(targetButton) ? targetButton.dataset.id : null;
-      clearTargets();
-      if (targetButton && targetId !== entry.id) targetButton.classList.add('drop-target');
+      if (targetButton && targetId !== entry.id) {
+        dropAfter = dropAfterTarget(targetButton, moveEvent.clientY);
+        showPresetDropIndicator(targetButton, dropAfter);
+      } else {
+        hidePresetDropIndicator();
+      }
     });
     button.addEventListener('pointerup', (upEvent) => finish(false, upEvent));
     button.addEventListener('pointercancel', () => finish(true));
     button.addEventListener('lostpointercapture', () => finish(true));
   }
 
-  function renderPresetList() {
+  function renderPresetList(flipFrom) {
     if (thumbnailFrame) cancelAnimationFrame(thumbnailFrame);
     thumbnailFrame = 0;
     presetCanvases = new Map();
+    hidePresetDropIndicator();
     const fragment = document.createDocumentFragment();
     const entries = Object.entries(model.PRESETS).filter(([, preset]) => preset.mode === state.mode).map(([id, preset]) => ({ id, label: i18n.presetLabel(id, preset.label), state: model.presetState(id) }));
     userPresets.filter((preset) => model.normalize(preset.state).mode === state.mode).forEach((preset) => entries.push({ id: preset.id, label: preset.label, state: preset.state }));
@@ -1058,7 +1322,6 @@
       const button = document.createElement('button');
       button.className = 'preset-item';
       button.type = 'button';
-      button.title = entry.label;
       button.draggable = !window.CSInterface;
       button.dataset.id = entry.id;
       const canvas = document.createElement('canvas');
@@ -1079,6 +1342,7 @@
       button.addEventListener('contextmenu', (event) => {
         event.preventDefault();
         contextPresetId = entry.id;
+        disarmPresetDelete();
         ui.presetHide.hidden = !model.PRESETS[entry.id];
         ui.presetDelete.hidden = Boolean(model.PRESETS[entry.id]);
         closeAnchorMenu();
@@ -1089,16 +1353,29 @@
         button.classList.add('dragging');
         event.dataTransfer.setData('text/x-velo-preset', entry.id);
       });
-      button.addEventListener('dragend', () => button.classList.remove('dragging'));
-      button.addEventListener('dragover', (event) => event.preventDefault());
+      button.addEventListener('dragend', () => {
+        button.classList.remove('dragging');
+        hidePresetDropIndicator();
+      });
+      button.addEventListener('dragover', (event) => {
+        event.preventDefault();
+        if (button.classList.contains('dragging')) return;
+        showPresetDropIndicator(button, dropAfterTarget(button, event.clientY));
+      });
+      button.addEventListener('dragleave', hidePresetDropIndicator);
       button.addEventListener('drop', (event) => {
         event.preventDefault();
-        reorderPreset(event.dataTransfer.getData('text/x-velo-preset'), entry.id, entries);
+        const after = dropAfterTarget(button, event.clientY);
+        hidePresetDropIndicator();
+        reorderPreset(event.dataTransfer.getData('text/x-velo-preset'), entry.id, entries, after);
       });
     });
     ui.presetList.replaceChildren(fragment);
+    presetDropIndicator = null;
     refreshPresetThumbnails();
     updatePresetSelection();
+    syncPresetTooltips();
+    animatePresetFlip(flipFrom);
   }
 
   function applyPreset(id) {
@@ -1114,6 +1391,79 @@
     updateControls();
     const label = builtin ? { key: `preset.${id}` } : userPresets.find((preset) => preset.id === id).label;
     showStatus('status.preset', { label });
+  }
+
+  // Structural check only (shape + finite numbers); value ranges are left to model.normalize.
+  function structuralSegments(segments) {
+    if (!Array.isArray(segments) || segments.length < 1) return false;
+    return segments.every((segment) => Array.isArray(segment) && segment.length === 4
+      && segment.every((point) => Array.isArray(point) && point.length >= 2 && Number.isFinite(point[0]) && Number.isFinite(point[1])));
+  }
+
+  function segmentsExceedEditorRange(segments) {
+    return Array.isArray(segments) && segments.some((segment) => Array.isArray(segment)
+      && segment.some((point) => Array.isArray(point) && (point[0] < 0 || point[0] > 1 || point[1] < -8 || point[1] > 8)));
+  }
+
+  let spinnerStyleInjected = false;
+
+  function ensureSpinnerKeyframes() {
+    if (spinnerStyleInjected || !document.head || typeof document.createElement !== 'function') return;
+    spinnerStyleInjected = true;
+    const style = document.createElement('style');
+    style.textContent = '@keyframes velo-btn-spin { to { transform: rotate(360deg); } } .reduce-motion .btn-spinner { animation-duration: 1600ms; }';
+    document.head.appendChild(style);
+  }
+
+  function createButtonSpinner() {
+    const spinner = document.createElement('span');
+    spinner.className = 'btn-spinner';
+    spinner.setAttribute('aria-hidden', 'true');
+    spinner.style.display = 'inline-block';
+    spinner.style.width = '12px';
+    spinner.style.height = '12px';
+    spinner.style.marginRight = '6px';
+    spinner.style.border = '1.5px solid currentColor';
+    spinner.style.borderRightColor = 'transparent';
+    spinner.style.borderRadius = '50%';
+    spinner.style.verticalAlign = '-2px';
+    spinner.style.animation = 'velo-btn-spin 700ms linear infinite';
+    return spinner;
+  }
+
+  // Disable + lock width immediately so the button never shifts; only surface the spinner and
+  // busy status after 300 ms, and keep the spinner up at least 500 ms once it appears.
+  async function withButtonLoading(button, statusKey, task) {
+    if (!button) return task();
+    const previousMinWidth = button.style.minWidth || '';
+    const width = button.offsetWidth;
+    if (width) button.style.minWidth = `${width}px`;
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    let spinner = null;
+    let shownAt = 0;
+    const timer = setTimeout(() => {
+      shownAt = Date.now();
+      showStatus(statusKey);
+      if (typeof button.insertBefore === 'function') {
+        ensureSpinnerKeyframes();
+        spinner = createButtonSpinner();
+        button.insertBefore(spinner, button.firstChild || null);
+      }
+    }, 300);
+    try {
+      return await task();
+    } finally {
+      clearTimeout(timer);
+      if (shownAt) {
+        const remaining = 500 - (Date.now() - shownAt);
+        if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
+      }
+      if (spinner && typeof spinner.remove === 'function') spinner.remove();
+      button.style.minWidth = previousMinWidth;
+      button.disabled = false;
+      if (typeof button.removeAttribute === 'function') button.removeAttribute('aria-busy');
+    }
   }
 
   // ExtendScript's ES3 parser treats raw U+2028 / U+2029 as line terminators, which breaks any
@@ -1138,25 +1488,30 @@
     });
   }
 
-  async function inspectHost() {
-    try {
-      const result = await hostCall('VeloAE.inspect()');
-      if (!result) { showStatus('status.browserPreview'); return null; }
-      if (!result.ok) throw result.error ? new Error(result.error) : translatedError('error.inspectFailed');
-      const skipped = (result.skipped || []).length;
-      const key = result.canApply
-        ? (skipped ? 'status.inspectReadySkipped' : 'status.inspectReady')
-        : (skipped ? 'status.inspectUnavailableSkipped' : 'status.inspectUnavailable');
-      showStatus(key, { propertyCount: result.propertyCount, segmentCount: result.segmentCount, skipped }, !result.canApply);
-      hostInspection = result;
-      requestDraw();
-      return result;
-    } catch (error) {
-      hostInspection = null;
-      requestDraw();
-      showError(error, 'error.inspect');
-      return null;
-    }
+  async function inspectHost(options) {
+    const run = async () => {
+      try {
+        const result = await hostCall('VeloAE.inspect()');
+        if (!result) { showStatus('status.browserPreview'); return null; }
+        if (!result.ok) throw result.error ? new Error(result.error) : translatedError('error.inspectFailed');
+        const skipped = (result.skipped || []).length;
+        const key = result.canApply
+          ? (skipped ? 'status.inspectReadySkipped' : 'status.inspectReady')
+          : (skipped ? 'status.inspectUnavailableSkipped' : 'status.inspectUnavailable');
+        showStatus(key, { propertyCount: result.propertyCount, segmentCount: result.segmentCount, skipped }, !result.canApply);
+        hostInspection = result;
+        requestDraw();
+        return result;
+      } catch (error) {
+        hostInspection = null;
+        requestDraw();
+        showError(error, 'error.inspect');
+        return null;
+      }
+    };
+    if (options && options.loading === false) return run();
+    if (ui.inspect && ui.inspect.disabled) return null;
+    return withButtonLoading(ui.inspect, 'status.inspecting', run);
   }
 
   function inspectionDurationSec(inspection) {
@@ -1230,26 +1585,35 @@
   }
 
   function physicsPlanFor(curveState, dtFrames) {
-    if (!curveState || (curveState.mode !== 'elastic' && curveState.mode !== 'bounce')) return null;
+    if (!curveState) return null;
+    // Non-standard easing-wheel shapes produce a sparse plan in every curve mode, Bezier included.
+    const wheel = wheelEaseActive(curveState);
+    if (!wheel && curveState.mode !== 'elastic' && curveState.mode !== 'bounce') return null;
     const frames = Math.round(Number(dtFrames));
     if (!Number.isFinite(frames) || frames < 2) return null;
     if (typeof model.physicsPlan === 'function') return model.physicsPlan(curveState, frames);
     const physics = window.VeloPhysics;
     if (!physics || typeof physics.plan !== 'function') return null;
-    const params = typeof model.toPhysicsParams === 'function'
-      ? model.toPhysicsParams(curveState)
-      : {
-        direction: curveState.direction,
-        amplitude: curveState.elastic_gain,
-        frequency: curveState.frequency,
-        decay: curveState.decay,
-        stiff: physicsScalar(curveState, 'stiff'),
-        settle: physicsScalar(curveState, 'settle'),
-        restitution: curveState.restitution,
-        period: curveState.bounce_period,
-        heavy: physicsScalar(curveState, 'heavy'),
-        first_bounce: physicsScalar(curveState, 'first_bounce')
-      };
+    const params = wheel
+      ? {
+        side: curveState.direction === 'in' ? 'IN' : (curveState.direction === 'inout' ? 'INOUT' : 'OUT'),
+        mode: curveState.ease_mode,
+        overshoot: overshootScalar(curveState)
+      }
+      : (typeof model.toPhysicsParams === 'function'
+        ? model.toPhysicsParams(curveState)
+        : {
+          direction: curveState.direction,
+          amplitude: curveState.elastic_gain,
+          frequency: curveState.frequency,
+          decay: curveState.decay,
+          stiff: physicsScalar(curveState, 'stiff'),
+          settle: physicsScalar(curveState, 'settle'),
+          restitution: curveState.restitution,
+          period: curveState.bounce_period,
+          heavy: physicsScalar(curveState, 'heavy'),
+          first_bounce: physicsScalar(curveState, 'first_bounce')
+        });
     return physics.plan(curveState.mode, 1, frames, params);
   }
 
@@ -1270,6 +1634,19 @@
       previous = key.t;
     }
     return 'ready';
+  }
+
+  // A linear easing-wheel plan has zero interior keys by design: VeloModel tags it with
+  // plan.linear = true, and VeloAE.applyPhysics writes [t=0, t=dtFrames] from start/end handles,
+  // producing a plain linear ease. Untagged empty plans stay 'empty' and fall back to baking.
+  function isLinearPhysicsPlan(plan) {
+    if (!plan || typeof plan !== 'object' || !Array.isArray(plan.keys) || plan.keys.length !== 0) return false;
+    if (plan.linear !== true && plan.mode !== 'linear') return false;
+    return validHandlePair(plan.start) && validHandlePair(plan.end);
+  }
+
+  function physicsPlanReady(plan) {
+    return physicsPlanState(plan) === 'ready' || isLinearPhysicsPlan(plan);
   }
 
   // Returns false when the installed host script has no VeloAE.applyPhysics so the caller
@@ -1315,76 +1692,157 @@
   }
 
   async function readHostCurve() {
-    showStatus('status.reading');
+    if (ui.read && ui.read.disabled) return;
+    await withButtonLoading(ui.read, 'status.reading', async () => {
+      try {
+        const result = await hostCall('VeloAE.readCurve()');
+        if (!result) { showStatus('status.browserPreview'); return; }
+        if (!result.ok) throw result.error ? new Error(result.error) : translatedError('error.invalidCurveJson');
+        const rawSegments = result.curve && result.curve.segments;
+        if (!result.curve || !structuralSegments(rawSegments)) throw translatedError('error.invalidCurveJson');
+        const adjusted = Boolean(result.adjusted || result.curve.adjusted || segmentsExceedEditorRange(rawSegments));
+        state = model.normalize({ mode: 'bezier', segments: rawSegments });
+        editView = 'value';
+        speedViewRange = null;
+        clearPresetSelection();
+        updateControls();
+        const params = { name: result.curve.name, keys: (result.curve.keyTimes || []).length, deferred: result.deferredCount };
+        const key = adjusted ? 'status.readAdjusted' : (result.deferredCount ? 'status.readDeferred' : 'status.read');
+        showStatus(key, params);
+      } catch (error) {
+        showError(error, 'error.read');
+      }
+    });
+  }
+
+  function livePreviewEnabled() {
+    return Boolean(settings.livePreview && window.CSInterface && livePreviewSupport !== false);
+  }
+
+  // Superset payload: applyPreview hosts that mirror VeloAE.apply read mode/samples/points/segments,
+  // physics-aware hosts can also read plan/dtFrames.
+  function livePreviewPayload() {
+    const payload = { mode: state.mode, samples: model.sample(state, state.segments ? 1025 : 257).values };
+    const wheel = wheelEaseActive(state);
+    if (state.mode === 'bezier' && !wheel && state.segments) {
+      payload.segments = model.serializable(state).segments;
+      payload.hiddenAnchors = state.hiddenAnchors || [];
+    } else if (state.mode === 'bezier' && !wheel) {
+      payload.points = [state.x1, state.y1, state.x2, state.y2];
+    } else if (sparseKeysEnabled()) {
+      const dtFrames = resolvePlanFrames(hostInspection, preview.duration);
+      const plan = dtFrames === null ? null : physicsPlanFor(state, dtFrames);
+      if (physicsPlanReady(plan)) {
+        payload.plan = plan;
+        payload.dtFrames = dtFrames;
+      }
+    }
+    return payload;
+  }
+
+  async function runLivePreview() {
+    if (!livePreviewEnabled()) return;
     try {
-      const result = await hostCall('VeloAE.readCurve()');
-      if (!result) { showStatus('status.browserPreview'); return; }
-      if (!result.ok) throw result.error ? new Error(result.error) : translatedError('error.invalidCurveJson');
-      if (!result.curve || !model.validSegments(result.curve.segments)) throw translatedError('error.invalidCurveJson');
-      state = model.normalize({ mode: 'bezier', segments: result.curve.segments });
-      editView = 'value';
-      speedViewRange = null;
-      clearPresetSelection();
-      updateControls();
-      const params = { name: result.curve.name, keys: result.curve.keyTimes.length, deferred: result.deferredCount };
-      const key = result.curve.adjusted ? 'status.readAdjusted' : (result.deferredCount ? 'status.readDeferred' : 'status.read');
-      showStatus(key, params);
+      if (livePreviewActive) {
+        await hostCall('VeloAE.revertPreview()');
+        livePreviewActive = false;
+      }
+      const result = await hostCall(`VeloAE.applyPreview(${scriptJson(livePreviewPayload())})`);
+      if (!result || result.ok === false) {
+        livePreviewSupport = false;
+        return;
+      }
+      livePreviewSupport = true;
+      livePreviewActive = true;
     } catch (error) {
-      showError(error, 'error.read');
+      // Older host without applyPreview/revertPreview: disable silently for this session.
+      livePreviewSupport = false;
+      livePreviewActive = false;
     }
   }
 
+  function scheduleLivePreview() {
+    if (!livePreviewEnabled()) return;
+    clearTimeout(livePreviewTimer);
+    livePreviewTimer = setTimeout(() => {
+      livePreviewTimer = null;
+      livePreviewQueue = livePreviewQueue.then(runLivePreview, runLivePreview);
+    }, 120);
+  }
+
+  // Revert any live preview before the real write so the whole gesture is one AE undo step.
+  function commitLivePreview() {
+    clearTimeout(livePreviewTimer);
+    livePreviewTimer = null;
+    livePreviewQueue = livePreviewQueue.then(async () => {
+      if (!livePreviewActive) return;
+      try { await hostCall('VeloAE.revertPreview()'); } catch (error) { livePreviewSupport = false; }
+      livePreviewActive = false;
+    }, async () => {});
+    return livePreviewQueue;
+  }
+
+  function finishGesturePreview(changed) {
+    if (!livePreviewActive && livePreviewTimer === null) return;
+    if (!changed || !livePreviewEnabled()) { commitLivePreview(); return; }
+    commitLivePreview().then(() => applyHost());
+  }
+
   async function applyHost() {
-    try {
-      let inspection = null;
-      if (settings.autoInspect) {
-        inspection = await inspectHost();
-        if (inspection && !inspection.canApply) return;
-      }
-      const physicsMode = state.mode === 'elastic' || state.mode === 'bounce';
-      const sparseRequested = physicsMode && sparseKeysEnabled() && Boolean(window.CSInterface);
-      let fallbackBake = false;
-      if (sparseRequested) {
-        let dtFrames = resolvePlanFrames(inspection || hostInspection, preview.duration);
-        if (dtFrames === null && !inspection) {
-          inspection = await inspectHost();
+    if (ui.apply && ui.apply.disabled) return;
+    await withButtonLoading(ui.apply, 'status.applying', async () => {
+      try {
+        await commitLivePreview();
+        let inspection = null;
+        if (settings.autoInspect) {
+          inspection = await inspectHost({ loading: false });
           if (inspection && !inspection.canApply) return;
-          dtFrames = resolvePlanFrames(inspection, preview.duration);
         }
-        const plan = dtFrames === null ? null : physicsPlanFor(state, dtFrames);
-        const planState = physicsPlanState(plan);
-        if (planState === 'invalid') throw translatedError('error.invalidPhysicsPlan');
-        if (planState === 'ready') {
-          if (await applyPhysicsPlan(plan, dtFrames)) return;
+        const wheel = wheelEaseActive(state);
+        const physicsMode = state.mode === 'elastic' || state.mode === 'bounce' || wheel;
+        const sparseRequested = physicsMode && sparseKeysEnabled() && Boolean(window.CSInterface);
+        let fallbackBake = false;
+        if (sparseRequested) {
+          let dtFrames = resolvePlanFrames(inspection || hostInspection, preview.duration);
+          if (dtFrames === null && !inspection) {
+            inspection = await inspectHost({ loading: false });
+            if (inspection && !inspection.canApply) return;
+            dtFrames = resolvePlanFrames(inspection, preview.duration);
+          }
+          const plan = dtFrames === null ? null : physicsPlanFor(state, dtFrames);
+          const planState = physicsPlanState(plan);
+          if (planState === 'invalid') throw translatedError('error.invalidPhysicsPlan');
+          if (physicsPlanReady(plan) && await applyPhysicsPlan(plan, dtFrames)) return;
           fallbackBake = true;
+        }
+        const payload = {
+          mode: state.mode,
+          samples: model.sample(state, state.segments ? 1025 : 257).values,
+          endValue: typeof model.easeEndValue === 'function' ? model.easeEndValue(state) : 1
+        };
+        if (state.mode === 'bezier' && !wheel && state.segments) {
+          payload.segments = model.serializable(state).segments;
+          payload.hiddenAnchors = state.hiddenAnchors || [];
+        } else if (state.mode === 'bezier' && !wheel) {
+          payload.points = [state.x1, state.y1, state.x2, state.y2];
+        }
+        const result = await hostCall(`VeloAE.apply(${scriptJson(payload)})`);
+        if (!result) { showStatus('status.browserNoWrite'); return; }
+        if (!result.ok) throw result.error ? new Error(result.error) : translatedError('error.applyFailed');
+        const hostDetail = { warnings: hostWarnings(result), notices: hostNotices(result) };
+        if (fallbackBake) {
+          showStatus('status.physicsFallbackBake', { segmentCount: result.segmentCount, createdKeys: result.createdKeys }, false, hostDetail);
+        } else if (result.shapePreservedSegments) {
+          showStatus('status.appliedMixed', result, false, hostDetail);
+        } else if (result.nativeSegments) {
+          showStatus('status.appliedNative', result, false, hostDetail);
         } else {
-          fallbackBake = true;
+          showStatus('status.applied', { segmentCount: result.segmentCount, createdKeys: result.createdKeys }, false, hostDetail);
         }
-        fallbackBake = true;
+      } catch (error) {
+        showError(error, 'error.apply');
       }
-      const payload = { mode: state.mode, samples: model.sample(state, state.segments ? 1025 : 257).values };
-      if (state.mode === 'bezier' && state.segments) {
-        payload.segments = model.serializable(state).segments;
-        payload.hiddenAnchors = state.hiddenAnchors || [];
-      } else if (state.mode === 'bezier') {
-        payload.points = [state.x1, state.y1, state.x2, state.y2];
-      }
-      const result = await hostCall(`VeloAE.apply(${scriptJson(payload)})`);
-      if (!result) { showStatus('status.browserNoWrite'); return; }
-      if (!result.ok) throw result.error ? new Error(result.error) : translatedError('error.applyFailed');
-      const hostDetail = { warnings: hostWarnings(result), notices: hostNotices(result) };
-      if (fallbackBake) {
-        showStatus('status.physicsFallbackBake', { segmentCount: result.segmentCount, createdKeys: result.createdKeys }, false, hostDetail);
-      } else if (result.shapePreservedSegments) {
-        showStatus('status.appliedMixed', result, false, hostDetail);
-      } else if (result.nativeSegments) {
-        showStatus('status.appliedNative', result, false, hostDetail);
-      } else {
-        showStatus('status.applied', { segmentCount: result.segmentCount, createdKeys: result.createdKeys }, false, hostDetail);
-      }
-    } catch (error) {
-      showError(error, 'error.apply');
-    }
+    });
   }
 
   function updateEaseBuffer() {
@@ -1397,6 +1855,23 @@
     ui.easePass.setAttribute('aria-pressed', String(preservePassthrough));
   }
 
+  // One-shot confirmation pulse on the EaseCopy counter; slider readouts stay unanimated.
+  function pulseEaseCount() {
+    const node = ui.easeCount;
+    if (!node || multiPointReducedMotion()) return;
+    if (typeof node.animate === 'function') {
+      node.animate(
+        [{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }],
+        { duration: 240, easing: 'ease-out' }
+      );
+      return;
+    }
+    node.style.transition = 'transform 120ms ease-out';
+    node.style.transform = 'scale(1.12)';
+    setTimeout(() => { node.style.transform = 'scale(1)'; }, 120);
+    setTimeout(() => { node.style.transition = ''; node.style.transform = ''; }, 260);
+  }
+
   async function copyEaseKeyframes() {
     try {
       const result = await hostCall('VeloAE.easeCopyCopy()');
@@ -1404,6 +1879,7 @@
       if (!result.ok) throw result.error ? new Error(result.error) : translatedError('error.copyKeysFailed');
       easeBuffer = { format: 'velo-ae-easecopy', version: 1, groups: result.groups };
       updateEaseBuffer();
+      pulseEaseCount();
       showStatus('status.easeCopied', { count: result.keyCount });
     } catch (error) { showError(error, 'error.easeCopy'); }
   }
@@ -1445,6 +1921,115 @@
     return fallback();
   }
 
+  const HANDLE_HIT_RADIUS = 16;
+
+  function handlePointFor(target, metrics) {
+    if (!target) return null;
+    if (target.kind === 'multiHandle') {
+      const anchor = multiBezierPositions(metrics).find((item) => item.index === target.segmentIndex + (target.pointIndex === 2 ? 1 : 0));
+      if (!anchor) return null;
+      return target.pointIndex === 2 ? anchor.incoming : anchor.outgoing;
+    }
+    if (target.kind === 'multiAnchor') {
+      const anchor = multiBezierPositions(metrics).find((item) => item.index === target.anchorIndex);
+      return anchor ? anchor.point : null;
+    }
+    if (target.kind === 'bezier1' || target.kind === 'bezier2') {
+      const points = bezierHandlePositions(metrics);
+      return target.kind === 'bezier1' ? points.first : points.second;
+    }
+    if (target.kind === 'elastic_control') {
+      const gain = state.elastic_gain;
+      return [metrics.left + (0.5 / state.frequency) * metrics.width, toY(state.direction === 'in' ? gain : 1 - gain, metrics.valueRange, metrics)];
+    }
+    if (target.kind === 'elastic_decay') {
+      return [metrics.left + metrics.width, toY((state.decay - 1) / 19, metrics.valueRange, metrics)];
+    }
+    if (target.kind === 'bounce_control') {
+      return [metrics.left + state.bounce_period * (state.restitution + 1) * 0.5 * metrics.width, toY(1 - state.restitution * state.restitution, metrics.valueRange, metrics)];
+    }
+    return null;
+  }
+
+  function dragReadoutText() {
+    if (!drag) return '';
+    if (drag.kind === 'bezier1' || drag.kind === 'bezier2') {
+      const suffix = drag.kind === 'bezier1' ? '1' : '2';
+      const x = state['x' + suffix], y = state['y' + suffix];
+      return editView === 'speed' ? `v ${y.toFixed(3)}` : `x${suffix} ${x.toFixed(3)}   y${suffix} ${y.toFixed(3)}`;
+    }
+    if (drag.kind === 'multiHandle') {
+      const segment = state.segments && state.segments[drag.segmentIndex];
+      const point = segment && segment[drag.pointIndex];
+      if (!point) return '';
+      if (editView === 'speed') return `v ${model.segmentSpeedAt(segment, drag.pointIndex === 1 ? 0 : 1).toFixed(3)}`;
+      return `x ${point[0].toFixed(3)}   y ${point[1].toFixed(3)}`;
+    }
+    if (drag.kind === 'multiAnchor') {
+      const segment = state.segments && state.segments[drag.anchorIndex];
+      return segment ? `x ${segment[0][0].toFixed(3)}   y ${segment[0][1].toFixed(3)}` : '';
+    }
+    if (drag.kind === 'elastic_control') {
+      return `${t('param.amplitude', 'Amplitude')} ${state.elastic_gain.toFixed(2)}   ${t('param.frequency', 'Frequency')} ${state.frequency.toFixed(2)}`;
+    }
+    if (drag.kind === 'elastic_decay') {
+      return `Decay ${state.decay.toFixed(1)}`;
+    }
+    if (drag.kind === 'bounce_control') {
+      return `${t('param.restitution', 'Restitution')} ${state.restitution.toFixed(2)}   ${t('param.period', 'Period')} ${state.bounce_period.toFixed(2)}`;
+    }
+    return '';
+  }
+
+  function ensureDragReadout() {
+    let node = ui.dragReadout;
+    if (node && node.isConnected !== false) return node;
+    if (!ui.wrapper || typeof document.createElement !== 'function' || typeof ui.wrapper.appendChild !== 'function') return null;
+    node = document.createElement('div');
+    node.id = 'dragReadout';
+    node.className = 'drag-readout';
+    node.setAttribute('aria-hidden', 'true');
+    node.hidden = true;
+    node.style.position = 'absolute';
+    node.style.left = '0';
+    node.style.top = '0';
+    node.style.padding = '3px 7px';
+    node.style.borderRadius = '6px';
+    node.style.fontSize = '11px';
+    node.style.lineHeight = '1.3';
+    node.style.fontVariantNumeric = 'tabular-nums';
+    node.style.pointerEvents = 'none';
+    node.style.zIndex = '4';
+    node.style.whiteSpace = 'nowrap';
+    node.style.color = 'var(--text-primary, #e6e6e6)';
+    node.style.background = 'var(--bg-elevated, rgba(34,34,34,0.92))';
+    node.style.border = '1px solid var(--border-color, #484848)';
+    ui.wrapper.appendChild(node);
+    ui.dragReadout = node;
+    return node;
+  }
+
+  function updateDragReadout(metrics, localX, localY) {
+    const node = ensureDragReadout();
+    if (!node) return;
+    const text = dragReadoutText();
+    if (!text) { node.hidden = true; return; }
+    node.textContent = text;
+    node.hidden = false;
+    const width = node.offsetWidth || 88;
+    const height = node.offsetHeight || 20;
+    const maxX = Math.max(8, metrics.rect.width - width - 8);
+    const maxY = Math.max(8, metrics.rect.height - height - 8);
+    const x = model.clamp(localX + 12, 8, maxX);
+    const y = model.clamp(localY - 28, 8, maxY);
+    node.style.left = `${Math.round(x)}px`;
+    node.style.top = `${Math.round(y)}px`;
+  }
+
+  function hideDragReadout() {
+    if (ui.dragReadout) ui.dragReadout.hidden = true;
+  }
+
   function findHandle(x, y) {
     const metrics = graphMetrics();
     const candidates = [];
@@ -1471,7 +2056,7 @@
       const current = Math.hypot(x - candidate.x, y - candidate.y);
       if (current < distance) { nearest = candidate; distance = current; }
     });
-    return distance <= 24 ? nearest : null;
+    return distance <= HANDLE_HIT_RADIUS ? nearest : null;
   }
 
   function updateFromPointer(event) {
@@ -1539,7 +2124,31 @@
       state.bounce_period = 2 * x / (state.restitution + 1);
     }
     clearPresetSelection();
+    const handlePoint = handlePointFor(drag, metrics);
+    if (handlePoint) { drag.handleX = handlePoint[0]; drag.handleY = handlePoint[1]; }
+    drag.pointerX = event.clientX - metrics.rect.left;
+    drag.pointerY = pointerY;
     updateControls();
+    updateDragReadout(metrics, drag.pointerX, drag.pointerY);
+    scheduleLivePreview();
+  }
+
+  function updateCanvasHover(event) {
+    if (drag) return;
+    const rect = ui.canvas.getBoundingClientRect();
+    const handle = findHandle(event.clientX - rect.left, event.clientY - rect.top);
+    const changed = Boolean(handle) !== Boolean(hoverTarget)
+      || (handle && hoverTarget && (handle.x !== hoverTarget.x || handle.y !== hoverTarget.y));
+    hoverTarget = handle;
+    ui.canvas.style.cursor = handle ? 'grab' : '';
+    if (changed) requestDraw();
+  }
+
+  function clearCanvasHover() {
+    if (!hoverTarget) return;
+    hoverTarget = null;
+    if (!drag) ui.canvas.style.cursor = '';
+    requestDraw();
   }
 
   function startDrag(event) {
@@ -1549,6 +2158,8 @@
     if (!handle) return;
     event.preventDefault();
     drag = Object.assign({}, handle, { before: stateText(), pointerId: event.pointerId === undefined ? 1 : event.pointerId });
+    hoverTarget = null;
+    ui.canvas.style.cursor = 'grabbing';
     if (state.mode === 'bezier' && editView === 'speed') {
       drag.speedRange = graphMetrics().speedRange.slice();
     }
@@ -1718,7 +2329,7 @@
       const current = Math.hypot(x - anchor.point[0], y - anchor.point[1]);
       if (current < distance) { nearest = anchor; distance = current; }
     });
-    if (!nearest || distance > 14) { closeAnchorMenu(); return; }
+    if (!nearest || distance > HANDLE_HIT_RADIUS) { closeAnchorMenu(); return; }
     event.preventDefault();
     event.stopPropagation();
     if (event.shiftKey) {
@@ -1736,6 +2347,8 @@
 
   ui.canvas.addEventListener('pointerdown', startDrag);
   ui.canvas.addEventListener('mousedown', startDrag);
+  ui.canvas.addEventListener('pointermove', updateCanvasHover);
+  ui.canvas.addEventListener('pointerleave', clearCanvasHover);
   ui.canvas.addEventListener('dblclick', addPoint);
   ui.canvas.addEventListener('contextmenu', deletePoint);
   document.addEventListener('pointermove', updateFromPointer);
@@ -1749,6 +2362,8 @@
     const finalSpeedRange = initialSpeedRange && !cancel ? graphMetrics().speedRange.slice() : null;
     if (initialSpeedRange) speedViewRange = cancel ? initialSpeedRange.slice() : finalSpeedRange;
     drag = null;
+    ui.canvas.style.cursor = '';
+    hideDragReadout();
     ui.snapHint.hidden = true;
     try { if (ui.canvas.hasPointerCapture(pointerId)) ui.canvas.releasePointerCapture(pointerId); } catch (error) { /* capture is optional */ }
     if (cancel) {
@@ -1756,11 +2371,12 @@
       state = model.normalize(parsed.state);
       updateControls();
       showStatus('status.dragCancelled');
-    } else if (initialSpeedRange) {
+    } else {
       requestDraw();
     }
     if (!cancel && tangentSnapped) showStatus('status.tangentSnapped');
     if (initialSpeedRange) speedViewRangeStateKey = curveStateKey();
+    finishGesturePreview(!cancel && stateText() !== before);
   }
   document.addEventListener('pointerup', () => finishDrag(false));
   document.addEventListener('pointercancel', () => finishDrag(true));
@@ -1780,8 +2396,25 @@
   }
 
   function setSettingsPage(page) {
-    document.querySelectorAll('.settings-tab').forEach((button) => button.classList.toggle('active', button.dataset.settingsPage === page));
+    document.querySelectorAll('.settings-tab').forEach((button) => {
+      const active = button.dataset.settingsPage === page;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-selected', String(active));
+      button.tabIndex = active ? 0 : -1;
+    });
     document.querySelectorAll('.settings-page').forEach((section) => { section.hidden = section.dataset.page !== page; });
+  }
+
+  function handleSettingsTabKeydown(event) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    const tabs = Array.from(document.querySelectorAll('.settings-tab'));
+    const index = tabs.indexOf(event.currentTarget);
+    if (index < 0 || tabs.length < 2) return;
+    event.preventDefault();
+    const step = event.key === 'ArrowRight' ? 1 : -1;
+    const next = tabs[(index + step + tabs.length) % tabs.length];
+    setSettingsPage(next.dataset.settingsPage);
+    next.focus();
   }
 
   function orderedPresetIds(order, userEntries) {
@@ -1800,7 +2433,7 @@
     return result;
   }
 
-  function presetExportData(userEntries, hiddenIds, order) {
+  function presetExportData(userEntries, hiddenIds, order, exportedSettings) {
     const presets = Object.entries(model.PRESETS).map(([id, preset]) => ({
       id, label: preset.label, state: model.serializable(model.presetState(id))
     }));
@@ -1809,7 +2442,11 @@
     (Array.isArray(hiddenIds) ? hiddenIds : []).forEach((id) => {
       if (model.PRESETS[id] && !hiddenPresets.includes(id)) hiddenPresets.push(id);
     });
-    return { format: 'velo-presets', version: 2, presets, hiddenPresets, presetOrder: orderedPresetIds(order, userEntries) };
+    const data = { format: 'velo-presets', version: 2, presets, hiddenPresets, presetOrder: orderedPresetIds(order, userEntries) };
+    if (exportedSettings && typeof exportedSettings === 'object') {
+      data.settings = { livePreview: Boolean(exportedSettings.livePreview) };
+    }
+    return data;
   }
 
   function allocateImportedId(usedIds, index) {
@@ -1831,8 +2468,12 @@
     const entries = Array.isArray(data) ? data : data && typeof data === 'object' ? data.presets : null;
     if (!Array.isArray(entries)) throw translatedError('error.invalidPresetFile');
     if (complete && (!Array.isArray(data.hiddenPresets) || !Array.isArray(data.presetOrder))) throw translatedError('error.invalidPresetFile');
+    if (complete && data.settings !== undefined && (!data.settings || typeof data.settings !== 'object' || Array.isArray(data.settings))) {
+      throw translatedError('error.invalidPresetFile');
+    }
 
     const builtinIds = new Set(Object.keys(model.PRESETS));
+    const easeModes = Array.isArray(model.EASE_MODES) ? model.EASE_MODES : null;
     const fileIds = new Set();
     const foundBuiltins = new Set();
     const usedIds = new Set(existing.map((entry) => entry.id));
@@ -1840,7 +2481,7 @@
     const idMap = new Map();
     const imported = [];
     const makeId = idFactory || allocateImportedId;
-    const numericFields = ['x1', 'y1', 'x2', 'y2', 'elastic_gain', 'frequency', 'decay', 'restitution', 'bounce_period', 'precision', 'stiff', 'settle', 'heavy', 'first_bounce'];
+    const numericFields = ['x1', 'y1', 'x2', 'y2', 'elastic_gain', 'frequency', 'decay', 'restitution', 'bounce_period', 'precision', 'stiff', 'settle', 'heavy', 'first_bounce', 'overshoot'];
 
     entries.forEach((entry, index) => {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw translatedError('error.presetMissing', { index: index + 1 });
@@ -1858,6 +2499,7 @@
           if (curve[key] !== undefined && (typeof curve[key] !== 'number' || !isFinite(curve[key]))) throw translatedError('error.invalidPresetFile');
         });
         if (curve.sparse_keys !== undefined && typeof curve.sparse_keys !== 'boolean') throw translatedError('error.invalidPresetFile');
+        if (easeModes && curve.ease_mode !== undefined && !easeModes.includes(curve.ease_mode)) throw translatedError('error.invalidPresetFile');
         if (curve.segments !== undefined && !model.validSegments(curve.segments)) throw translatedError('error.invalidPresetFile');
         fileIds.add(entry.id);
       }
@@ -1887,17 +2529,21 @@
       if (typeof id !== 'string' || !idMap.has(id)) throw translatedError('error.invalidPresetFile');
       return idMap.get(id);
     });
+    const importedSettings = data.settings && typeof data.settings.livePreview === 'boolean'
+      ? { livePreview: data.settings.livePreview }
+      : null;
     return {
       userPresets,
       hiddenPresets,
       presetOrder: orderedPresetIds(mappedOrder, userPresets),
       importedCount: imported.length,
-      configuration: true
+      configuration: true,
+      settings: importedSettings
     };
   }
 
   async function exportPresets() {
-    const data = presetExportData(userPresets, hiddenPresets, presetOrder);
+    const data = presetExportData(userPresets, hiddenPresets, presetOrder, settings);
     const payload = JSON.stringify(data, null, 2);
     ui.exportPresets.disabled = true;
     try {
@@ -1939,6 +2585,10 @@
       if (next.configuration) {
         hiddenPresets = next.hiddenPresets;
         presetOrder = next.presetOrder;
+        if (next.settings && typeof next.settings.livePreview === 'boolean' && next.settings.livePreview !== settings.livePreview) {
+          if (!next.settings.livePreview) commitLivePreview();
+          changeSettings({ livePreview: next.settings.livePreview });
+        }
       }
       saveUserPresets();
       if (next.configuration) {
@@ -2189,27 +2839,246 @@
     return false;
   }
 
+  function focusableItems(container) {
+    if (!container || typeof container.querySelectorAll !== 'function') return [];
+    const selector = 'a[href], button, input, select, textarea, [tabindex]';
+    return Array.from(container.querySelectorAll(selector)).filter((item) => {
+      if (item.disabled || item.type === 'hidden' || item.tabIndex < 0) return false;
+      if (typeof item.closest === 'function' && item.closest('[hidden]')) return false;
+      return item.offsetParent !== null || item === document.activeElement;
+    });
+  }
+
+  function trapFocus(container, event) {
+    const items = focusableItems(container);
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || !container.contains(active))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (active === last || !container.contains(active))) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
   function openSettings() {
     closeAnchorMenu();
+    disarmPresetDelete();
     ui.contextMenu.hidden = true;
+    clearTimeout(settingsCloseTimer);
+    settingsCloseTimer = 0;
+    settingsClosing = false;
+    ui.modal.classList.remove('closing');
+    const wasHidden = ui.modal.hidden;
     ui.modal.hidden = false;
     ui.modal.classList.add('visible');
+    const activeTab = typeof document.querySelector === 'function' ? document.querySelector('.settings-tab.active') : null;
+    setSettingsPage((activeTab && activeTab.dataset && activeTab.dataset.settingsPage) || 'interface');
+    if (wasHidden && ui.closeSettings) {
+      try { ui.closeSettings.focus({ preventScroll: true }); } catch (error) { ui.closeSettings.focus(); }
+    }
   }
+
+  function finishSettingsClose() {
+    clearTimeout(settingsCloseTimer);
+    settingsCloseTimer = 0;
+    settingsClosing = false;
+    ui.modal.classList.remove('visible', 'closing');
+    ui.modal.hidden = true;
+    if (ui.settings && ui.settings.isConnected !== false) {
+      try { ui.settings.focus({ preventScroll: true }); } catch (error) { ui.settings.focus(); }
+    }
+  }
+
   function closeSettings() {
     flushSettings();
+    if (resetConfirm) closeResetConfirm();
     ui.modal.classList.remove('visible');
-    ui.modal.hidden = true;
+    if (multiPointReducedMotion() || ui.modal.hidden) {
+      finishSettingsClose();
+      return;
+    }
+    settingsClosing = true;
+    ui.modal.classList.add('closing');
+    clearTimeout(settingsCloseTimer);
+    settingsCloseTimer = setTimeout(finishSettingsClose, 160);
   }
+
+  function resetDefaultsSummary() {
+    const theme = colorRgbToHex(colorHexToRgb(DEFAULT_SETTINGS.themeColor));
+    const items = [
+      `${t('settings.language', 'Language')}: ${DEFAULT_SETTINGS.language}`,
+      `${t('settings.presetLocation', 'Preset location')}: ${t(`location.${DEFAULT_SETTINGS.location}`, DEFAULT_SETTINGS.location)}`,
+      `${t('settings.curveColor', 'Curve color')}: ${theme}`,
+      `${t('settings.cardSize', 'Card size')}: ${DEFAULT_SETTINGS.presetSize}`,
+      `${t('settings.grid', 'Grid')}: ${DEFAULT_SETTINGS.gridX} × ${DEFAULT_SETTINGS.gridY}`
+    ];
+    return `${t('confirm.resetDefaults', 'Resets language, theme, preset layout, grid, and the current curve.')}\n\n• ${items.join('\n• ')}`;
+  }
+
+  function applyDefaultSettings() {
+    commitLivePreview();
+    settings = Object.assign({}, DEFAULT_SETTINGS);
+    saveSettings();
+    state = model.normalize({});
+    selectedPresetId = 'smooth';
+    editView = 'value';
+    preview.time = 0;
+    preview.u = 0;
+    preview.duration = 2;
+    ui.previewDuration.value = '2.0';
+    pausePreview();
+    startPreview();
+    applyLanguage(settings.language);
+    updateControls();
+    renderPresetList();
+    closeSettings();
+    showStatus('status.defaultsRestored');
+  }
+
+  function closeResetConfirm() {
+    if (!resetConfirm) return;
+    resetConfirm.remove();
+    resetConfirm = null;
+    ui.modal.removeEventListener('keydown', handleResetConfirmKeydown, true);
+    if (ui.defaults && ui.modal.classList.contains('visible')) ui.defaults.focus();
+  }
+
+  function handleResetConfirmKeydown(event) {
+    if (!resetConfirm) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeResetConfirm();
+    } else if (event.key === 'Tab') {
+      trapFocus(resetConfirm, event);
+    }
+  }
+
+  // Small dark confirm card layered above the settings modal, listing what "restore defaults" resets.
+  function openResetConfirm() {
+    if (resetConfirm) return;
+    const card = document.createElement('div');
+    card.className = 'modal-backdrop visible confirm-backdrop';
+    card.setAttribute('role', 'alertdialog');
+    card.setAttribute('aria-modal', 'true');
+    card.style.position = 'fixed';
+    card.style.inset = '0';
+    card.style.zIndex = '60';
+    card.style.display = 'flex';
+    card.style.alignItems = 'center';
+    card.style.justifyContent = 'center';
+    card.style.background = 'rgba(0,0,0,0.45)';
+    const panel = document.createElement('div');
+    panel.className = 'modal-card confirm-card';
+    panel.style.maxWidth = '320px';
+    panel.style.width = 'calc(100% - 32px)';
+    panel.style.padding = '16px';
+    panel.style.borderRadius = '10px';
+    panel.style.background = 'var(--bg-panel, #2a2a2a)';
+    panel.style.border = '1px solid var(--border-color, #484848)';
+    panel.style.color = 'var(--text-primary, #e6e6e6)';
+    const title = document.createElement('h3');
+    title.style.margin = '0 0 8px';
+    title.style.fontSize = '13px';
+    title.textContent = t('settings.restoreDefaults', 'Restore defaults');
+    const body = document.createElement('p');
+    body.style.margin = '0 0 14px';
+    body.style.fontSize = '12px';
+    body.style.lineHeight = '1.6';
+    body.style.whiteSpace = 'pre-line';
+    body.style.fontVariantNumeric = 'tabular-nums';
+    body.textContent = resetDefaultsSummary();
+    const actions = document.createElement('div');
+    actions.style.display = 'flex';
+    actions.style.justifyContent = 'flex-end';
+    actions.style.gap = '8px';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'btn-secondary';
+    cancel.textContent = t('action.cancel', 'Cancel');
+    cancel.addEventListener('click', closeResetConfirm);
+    const confirm = document.createElement('button');
+    confirm.type = 'button';
+    confirm.className = 'btn-danger';
+    confirm.textContent = t('confirm.resetDefaultsYes', 'Restore defaults');
+    confirm.style.background = '#c0392b';
+    confirm.style.borderColor = '#c0392b';
+    confirm.style.color = '#ffffff';
+    confirm.addEventListener('click', () => {
+      closeResetConfirm();
+      applyDefaultSettings();
+    });
+    actions.append(cancel, confirm);
+    panel.append(title, body, actions);
+    card.appendChild(panel);
+    card.addEventListener('click', (event) => { if (event.target === card) closeResetConfirm(); });
+    document.body.appendChild(card);
+    resetConfirm = card;
+    ui.modal.addEventListener('keydown', handleResetConfirmKeydown, true);
+    cancel.focus();
+  }
+
+  function disarmPresetDelete() {
+    clearTimeout(presetDeleteTimer);
+    presetDeleteTimer = 0;
+    presetDeleteArmed = false;
+    ui.presetDelete.textContent = i18n.t('preset.delete');
+    ui.presetDelete.style.color = '';
+    ui.presetDelete.style.fontWeight = '';
+    if (presetDeleteCancel && presetDeleteCancel.parentNode) presetDeleteCancel.remove();
+    presetDeleteCancel = null;
+  }
+
+  // Inline two-step confirm inside the preset context menu: first click turns the item red and
+  // reveals a Cancel row; it auto-resets after 4 s.
+  function armPresetDelete() {
+    presetDeleteArmed = true;
+    ui.presetDelete.textContent = t('confirm.deletePreset', 'Delete preset?');
+    ui.presetDelete.style.color = '#ff6b5e';
+    ui.presetDelete.style.fontWeight = '600';
+    if (!presetDeleteCancel) {
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.className = 'context-menu-item';
+      cancel.textContent = t('action.cancel', 'Cancel');
+      cancel.addEventListener('click', (event) => {
+        event.stopPropagation();
+        disarmPresetDelete();
+        ui.contextMenu.hidden = true;
+      });
+      ui.contextMenu.appendChild(cancel);
+      presetDeleteCancel = cancel;
+    }
+    const menuLeft = parseFloat(ui.contextMenu.style.left) || 0;
+    const menuTop = parseFloat(ui.contextMenu.style.top) || 0;
+    placeContextMenu(ui.contextMenu, menuLeft, menuTop, { width: 150, height: 120 });
+    clearTimeout(presetDeleteTimer);
+    presetDeleteTimer = setTimeout(() => {
+      disarmPresetDelete();
+      ui.contextMenu.hidden = true;
+    }, 4000);
+  }
+
+  function deleteContextPreset() {
+    userPresets = userPresets.filter((preset) => preset.id !== contextPresetId);
+    if (selectedPresetId === contextPresetId) selectedPresetId = null;
+    saveUserPresets();
+    disarmPresetDelete();
+    ui.contextMenu.hidden = true;
+    renderPresetList();
+  }
+
   document.addEventListener('keydown', (event) => {
     if (colorEditor && event.key === 'Tab') {
-      const items = Array.from(ui.colorModal.querySelectorAll('button, input')).filter((item) => !item.disabled && item.type !== 'hidden');
-      const first = items[0], last = items[items.length - 1];
-      if (event.shiftKey && (document.activeElement === first || !ui.colorModal.contains(document.activeElement))) {
+      if (!ui.colorModal.contains(document.activeElement)) {
         event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
+        const items = focusableItems(ui.colorModal);
+        if (items[0]) items[0].focus();
+      } else {
+        trapFocus(ui.colorModal, event);
       }
       return;
     }
@@ -2219,13 +3088,7 @@
       return;
     }
     if (multiPointOpen && event.key === 'Tab') {
-      if (event.shiftKey && document.activeElement === ui.multiCancel) {
-        event.preventDefault();
-        ui.multiSwitch.focus();
-      } else if (!event.shiftKey && document.activeElement === ui.multiSwitch) {
-        event.preventDefault();
-        ui.multiCancel.focus();
-      }
+      trapFocus(ui.multiModal, event);
       return;
     }
     if (event.key === 'Escape' && multiPointOpen) {
@@ -2233,7 +3096,11 @@
       closeMultiPointDialog();
       return;
     }
-    if (event.key === 'Escape' && toastOpen && !toastClosing) {
+    if (!resetConfirm && event.key === 'Tab' && ui.modal.classList.contains('visible') && !ui.modal.hidden) {
+      trapFocus(ui.modal, event);
+      return;
+    }
+    if (event.key === 'Escape' && toastOpen && !toastClosing && !resetConfirm) {
       event.preventDefault();
       closeToast();
       return;
@@ -2242,10 +3109,11 @@
       if (handleGlobalShortcut(event)) event.preventDefault();
       return;
     }
-    if (drag) { event.preventDefault(); finishDrag(true); }
+    if (cancelActivePresetDrag) { event.preventDefault(); cancelActivePresetDrag(); }
+    else if (drag) { event.preventDefault(); finishDrag(true); }
     else if (!ui.anchorMenu.hidden) { event.preventDefault(); closeAnchorMenu(); }
-    else if (!ui.contextMenu.hidden) { event.preventDefault(); ui.contextMenu.hidden = true; }
-    else if (ui.modal.classList.contains('visible')) closeSettings();
+    else if (!ui.contextMenu.hidden) { event.preventDefault(); disarmPresetDelete(); ui.contextMenu.hidden = true; }
+    else if (ui.modal.classList.contains('visible') && !settingsClosing) closeSettings();
   });
 
   document.querySelectorAll('.mode-btn').forEach((button) => {
@@ -2255,6 +3123,16 @@
       updateControls();
       renderPresetList();
       showStatus('status.mode', { mode: i18n.t(`mode.${state.mode}`) });
+    });
+  });
+  document.querySelectorAll('.ease-mode-btn').forEach((button) => {
+    button.addEventListener('click', () => {
+      const next = button.dataset.easeMode;
+      if (!next || next === currentEaseMode()) return;
+      state.ease_mode = next;
+      clearPresetSelection();
+      updateControls();
+      scheduleLivePreview();
     });
   });
   document.querySelectorAll('.view-btn').forEach((button) => {
@@ -2269,7 +3147,10 @@
   ui.settings.addEventListener('click', openSettings);
   ui.closeSettings.addEventListener('click', closeSettings);
   ui.modal.addEventListener('click', (event) => { if (event.target === ui.modal) closeSettings(); });
-  document.querySelectorAll('.settings-tab').forEach((button) => button.addEventListener('click', () => setSettingsPage(button.dataset.settingsPage)));
+  document.querySelectorAll('.settings-tab').forEach((button) => {
+    button.addEventListener('click', () => setSettingsPage(button.dataset.settingsPage));
+    button.addEventListener('keydown', handleSettingsTabKeydown);
+  });
   ui.language.addEventListener('change', () => changeSettings({ language: ui.language.value }));
   ui.location.addEventListener('change', () => changeSettings({ location: ui.location.value }));
   ui.compact.addEventListener('change', () => changeSettings({ compact: ui.compact.checked }));
@@ -2287,6 +3168,10 @@
   ui.presetSize.addEventListener('input', () => changeSettings({ presetSize: Number(ui.presetSize.value) }));
   ui.autoInspect.addEventListener('change', () => changeSettings({ autoInspect: ui.autoInspect.checked }));
   if (ui.sparseKeys) ui.sparseKeys.addEventListener('change', () => changeSettings({ sparse_keys: ui.sparseKeys.checked }));
+  if (ui.livePreview) ui.livePreview.addEventListener('change', () => {
+    if (!ui.livePreview.checked) commitLivePreview();
+    changeSettings({ livePreview: ui.livePreview.checked });
+  });
   ui.themeColor.addEventListener('input', () => changeSettings({ themeColor: ui.themeColor.value }));
   ui.themeBackground.addEventListener('input', () => changeSettings({ themeBackground: ui.themeBackground.value }));
   ui.themeHandles.addEventListener('input', () => changeSettings({ themeHandles: ui.themeHandles.value }));
@@ -2301,60 +3186,70 @@
   ui.presetFile.addEventListener('change', () => { if (ui.presetFile.files[0]) importPresets(ui.presetFile.files[0]); });
   ui.exportPresets.addEventListener('click', exportPresets);
   ui.restorePresets.addEventListener('click', () => { hiddenPresets = []; storeArray('velo-ae-hidden-presets', hiddenPresets); renderPresetList(); showStatus('status.hiddenRestored'); });
-  ui.defaults.addEventListener('click', () => {
-    settings = Object.assign({}, DEFAULT_SETTINGS);
-    saveSettings();
-    state = model.normalize({});
-    selectedPresetId = 'smooth';
-    editView = 'value';
-    preview.time = 0;
-    preview.u = 0;
-    preview.duration = 2;
-    ui.previewDuration.value = '2.0';
-    pausePreview();
-    startPreview();
-    applyLanguage(settings.language);
-    updateControls();
-    renderPresetList();
-    closeSettings();
-    showStatus('status.defaultsRestored');
-  });
+  ui.defaults.addEventListener('click', openResetConfirm);
   ui.presetHide.addEventListener('click', () => {
     if (contextPresetId && model.PRESETS[contextPresetId] && !hiddenPresets.includes(contextPresetId)) hiddenPresets.push(contextPresetId);
     storeArray('velo-ae-hidden-presets', hiddenPresets);
+    disarmPresetDelete();
     ui.contextMenu.hidden = true;
     renderPresetList();
   });
-  ui.presetDelete.addEventListener('click', () => {
-    userPresets = userPresets.filter((preset) => preset.id !== contextPresetId);
-    if (selectedPresetId === contextPresetId) selectedPresetId = null;
-    saveUserPresets();
-    ui.contextMenu.hidden = true;
-    renderPresetList();
+  ui.presetDelete.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (!contextPresetId || model.PRESETS[contextPresetId]) return;
+    if (!presetDeleteArmed) { armPresetDelete(); return; }
+    deleteContextPreset();
   });
   document.addEventListener('click', (event) => {
-    if (!ui.contextMenu.contains(event.target)) ui.contextMenu.hidden = true;
+    if (!ui.contextMenu.contains(event.target)) {
+      disarmPresetDelete();
+      ui.contextMenu.hidden = true;
+    }
     if (!ui.anchorMenu.contains(event.target)) closeAnchorMenu();
   });
 
-  ui.amp.addEventListener('input', () => { state.elastic_gain = Number(ui.amp.value) / 100; clearPresetSelection(); updateControls(); });
-  ui.freq.addEventListener('input', () => { state.frequency = Number(ui.freq.value) / 100; clearPresetSelection(); updateControls(); });
-  ui.cor.addEventListener('input', () => { state.restitution = Number(ui.cor.value) / 100; clearPresetSelection(); updateControls(); });
-  ui.period.addEventListener('input', () => { state.bounce_period = Number(ui.period.value) / 100; clearPresetSelection(); updateControls(); });
+  function bindCurveSlider(slider, applyValue) {
+    if (!slider) return;
+    slider.addEventListener('input', () => {
+      if (sliderGestureBefore === null) sliderGestureBefore = stateText();
+      applyValue();
+      clearPresetSelection();
+      updateControls();
+      scheduleLivePreview();
+    });
+    slider.addEventListener('change', () => {
+      const changed = sliderGestureBefore !== null && sliderGestureBefore !== stateText();
+      sliderGestureBefore = null;
+      finishGesturePreview(changed);
+    });
+  }
+
+  bindCurveSlider(ui.amp, () => { state.elastic_gain = Number(ui.amp.value) / 100; });
+  bindCurveSlider(ui.freq, () => { state.frequency = Number(ui.freq.value) / 100; });
+  bindCurveSlider(ui.cor, () => { state.restitution = Number(ui.cor.value) / 100; });
+  bindCurveSlider(ui.period, () => { state.bounce_period = Number(ui.period.value) / 100; });
+  bindCurveSlider(ui.overshoot, () => {
+    const value = overshootScalar({ overshoot: Number(ui.overshoot.value) / 100 });
+    state.overshoot = value;
+    setValue(ui.overshootValue, formatDecimal2(value));
+  });
   [
     { slider: ui.stiff, output: ui.stiffValue, key: 'stiff' },
     { slider: ui.settle, output: ui.settleValue, key: 'settle' },
     { slider: ui.heavy, output: ui.heavyValue, key: 'heavy' },
     { slider: ui.firstBounce, output: ui.firstBounceValue, key: 'first_bounce' }
   ].forEach((binding) => {
-    if (!binding.slider) return;
-    binding.slider.addEventListener('input', () => {
+    bindCurveSlider(binding.slider, () => {
       const value = physicsScalar({ [binding.key]: Number(binding.slider.value) / 100 }, binding.key);
       state[binding.key] = value;
       setValue(binding.output, formatDecimal2(value));
-      clearPresetSelection();
-      updateControls();
     });
+  });
+
+  // Keep the --fill custom property on every range input in sync with its value.
+  document.addEventListener('input', (event) => {
+    const target = event.target;
+    if (target && target.type === 'range') updateRangeFill(target);
   });
 
   ui.copy.addEventListener('click', async () => {
@@ -2443,25 +3338,155 @@
     if (['right', 'left'].includes(settings.location)) {
       const delta = settings.location === 'right' ? resizeDrag.x - event.clientX : event.clientX - resizeDrag.x;
       const next = resizeDrag.width + delta;
-      ui.presetPanel.style.flexBasis = `${model.clamp(next, 140, 360)}px`;
+      setStyle(ui.presetPanel, '--preset-basis', `${model.clamp(next, 140, 360)}px`);
     } else {
       const delta = settings.location === 'top' ? event.clientY - resizeDrag.y : resizeDrag.y - event.clientY;
       const next = resizeDrag.height + delta;
-      ui.presetPanel.style.flexBasis = `${model.clamp(next, 110, 320)}px`;
+      setStyle(ui.presetPanel, '--preset-basis', `${model.clamp(next, 110, 320)}px`);
     }
     requestDraw();
     schedulePresetThumbnails();
   });
-  ui.resizer.addEventListener('pointerup', () => { resizeDrag = null; draw(); schedulePresetThumbnails(); });
-  ui.resizer.addEventListener('pointercancel', () => { resizeDrag = null; schedulePresetThumbnails(); });
+  ui.resizer.addEventListener('pointerup', () => { resizeDrag = null; draw(); schedulePresetThumbnails(); syncPresetTooltips(); });
+  ui.resizer.addEventListener('pointercancel', () => { resizeDrag = null; schedulePresetThumbnails(); syncPresetTooltips(); });
 
   if (window.ResizeObserver) new ResizeObserver(requestDraw).observe(ui.wrapper);
-  window.addEventListener('resize', () => { requestDraw(); schedulePresetThumbnails(); });
-  window.addEventListener('pagehide', flushSettings);
+  window.addEventListener('resize', () => { requestDraw(); schedulePresetThumbnails(); syncPresetTooltips(); });
+  window.addEventListener('pagehide', () => { flushSettings(); commitLivePreview(); });
   window.addEventListener('error', (event) => showError(event.error || event.message, 'error.runtime'));
 
+  // Lightweight tooltip for icon-only buttons: 500 ms rest delay, 0 ms when hopping between
+  // neighbours inside the same group, 400 ms leave grace, 140 ms in / 60 ms out, immediate on
+  // keyboard focus. Text comes from aria-label (moved off native title so no double tooltip).
+  const iconTooltip = {
+    node: null, target: null, lastTarget: null, showTimer: 0, hideTimer: 0, graceUntil: 0, keyboard: false
+  };
+
+  function ensureIconTooltip() {
+    if (iconTooltip.node && iconTooltip.node.isConnected !== false) return iconTooltip.node;
+    if (!document.body || typeof document.createElement !== 'function') return null;
+    const node = document.createElement('div');
+    node.className = 'icon-tooltip';
+    node.setAttribute('role', 'tooltip');
+    node.hidden = true;
+    node.style.position = 'fixed';
+    node.style.zIndex = '80';
+    node.style.padding = '4px 8px';
+    node.style.borderRadius = '6px';
+    node.style.fontSize = '11px';
+    node.style.lineHeight = '1.4';
+    node.style.whiteSpace = 'nowrap';
+    node.style.pointerEvents = 'none';
+    node.style.color = 'var(--text-primary, #e6e6e6)';
+    node.style.background = 'var(--bg-elevated, #2a2a2a)';
+    node.style.border = '1px solid var(--border-color, #484848)';
+    node.style.opacity = '0';
+    document.body.appendChild(node);
+    iconTooltip.node = node;
+    return node;
+  }
+
+  function tooltipText(button) {
+    if (!button || typeof button.getAttribute !== 'function') return '';
+    return (button.getAttribute('aria-label') || button.getAttribute('data-tooltip') || button.title || '').trim();
+  }
+
+  function positionIconTooltip(button) {
+    const node = iconTooltip.node;
+    if (!node || !button || typeof button.getBoundingClientRect !== 'function') return;
+    const rect = button.getBoundingClientRect();
+    const width = node.offsetWidth || 60;
+    const height = node.offsetHeight || 22;
+    const below = rect.bottom + 6 + height <= window.innerHeight - 4;
+    const left = model.clamp(rect.left + rect.width / 2 - width / 2, 6, Math.max(6, window.innerWidth - width - 6));
+    const top = below ? rect.bottom + 6 : Math.max(6, rect.top - height - 6);
+    node.style.left = `${Math.round(left)}px`;
+    node.style.top = `${Math.round(top)}px`;
+  }
+
+  function showIconTooltip(button) {
+    const text = tooltipText(button);
+    const node = text ? ensureIconTooltip() : null;
+    if (!node) return;
+    clearTimeout(iconTooltip.hideTimer);
+    iconTooltip.hideTimer = 0;
+    if (iconTooltip.target !== button || node.hidden) {
+      node.textContent = text;
+      node.hidden = false;
+      iconTooltip.target = button;
+      positionIconTooltip(button);
+      node.style.transition = 'none';
+      node.style.opacity = '0';
+      if (!multiPointReducedMotion()) void node.offsetWidth;
+    }
+    node.style.transition = multiPointReducedMotion() ? 'none' : 'opacity 140ms ease-out';
+    node.style.opacity = '1';
+  }
+
+  function hideIconTooltip() {
+    const node = iconTooltip.node;
+    clearTimeout(iconTooltip.showTimer);
+    clearTimeout(iconTooltip.hideTimer);
+    iconTooltip.showTimer = 0;
+    iconTooltip.target = null;
+    if (!node || node.hidden) return;
+    node.style.transition = multiPointReducedMotion() ? 'none' : 'opacity 60ms ease-in';
+    node.style.opacity = '0';
+    iconTooltip.hideTimer = setTimeout(() => {
+      iconTooltip.hideTimer = 0;
+      if (!iconTooltip.target) node.hidden = true;
+    }, multiPointReducedMotion() ? 0 : 60);
+  }
+
+  function sameTooltipGroup(a, b) {
+    if (!a || !b || typeof a.parentElement !== 'object' || !a.parentElement) return false;
+    return a.parentElement === b.parentElement;
+  }
+
+  function setupIconTooltips() {
+    if (typeof document.querySelectorAll !== 'function') return;
+    document.addEventListener('keydown', () => { iconTooltip.keyboard = true; }, true);
+    document.addEventListener('pointerdown', () => { iconTooltip.keyboard = false; hideIconTooltip(); }, true);
+    document.querySelectorAll('button').forEach((button) => {
+      if (button.title && !button.getAttribute('data-tooltip')) {
+        button.setAttribute('data-tooltip', button.title);
+        if (typeof button.removeAttribute === 'function') button.removeAttribute('title');
+      }
+      const iconOnly = Boolean(button.getAttribute('aria-label') || button.getAttribute('data-tooltip'))
+        && !String(button.textContent || '').trim();
+      if (!iconOnly) return;
+      button.addEventListener('pointerenter', (event) => {
+        if (event.pointerType === 'touch' || button.disabled) return;
+        clearTimeout(iconTooltip.showTimer);
+        const instant = iconTooltip.target && iconTooltip.target !== button && sameTooltipGroup(iconTooltip.target, button);
+        const inGrace = iconTooltip.lastTarget && sameTooltipGroup(iconTooltip.lastTarget, button) && Date.now() < iconTooltip.graceUntil;
+        if (instant || inGrace) { showIconTooltip(button); return; }
+        iconTooltip.showTimer = setTimeout(() => { iconTooltip.showTimer = 0; showIconTooltip(button); }, 500);
+      });
+      button.addEventListener('pointerleave', () => {
+        clearTimeout(iconTooltip.showTimer);
+        iconTooltip.showTimer = 0;
+        if (iconTooltip.target === button) {
+          iconTooltip.lastTarget = button;
+          iconTooltip.graceUntil = Date.now() + 400;
+          hideIconTooltip();
+        }
+      });
+      button.addEventListener('focus', () => {
+        if (!iconTooltip.keyboard || button.disabled) return;
+        const focusVisible = typeof button.matches === 'function' ? button.matches(':focus-visible') : true;
+        if (!focusVisible) return;
+        clearTimeout(iconTooltip.showTimer);
+        showIconTooltip(button);
+      });
+      button.addEventListener('blur', hideIconTooltip);
+    });
+  }
+
   applyLanguage(settings.language);
+  setSettingsPage('interface');
   updateControls();
   renderPresetList();
+  setupIconTooltips();
   if (!settings.reduceMotion) startPreview();
 }());

@@ -1,8 +1,8 @@
-# Velo 1.3.0 · AE 曲线编辑器
+# Velo 1.4.0 · AE 曲线编辑器
 
 [English](README.en.md)
 
-Velo 是一个本地 After Effects CEP 面板，用于编辑 Bezier、Elastic 和 Bounce 曲线，查看真实速度导数，并将结果应用到数值关键帧。
+Velo 是一个本地 After Effects CEP 面板，用于编辑 Bezier、Elastic、Bounce 与 Overshoot 曲线，搭配 Linear、Attack、Return、Yoyo 四种缓动模式，查看真实速度导数，并将结果应用到数值关键帧。
 
 本 ZIP 是免安装面板包。macOS 和 Windows 使用同一组面板文件，不需要联网、Node.js、Python 或其他扩展。也可以在同一发布页选择原生 `VeloInstaller.app`（macOS）或 `VeloInstaller.exe`（Windows），离线安装、完整备份和失败回滚；Cavalry 与 TouchDesigner 安装器尚未提供。
 
@@ -63,7 +63,7 @@ reg add "HKCU\Software\Adobe\CSXS.7" /v PlayerDebugMode /t REG_SZ /d 1 /f
 3. 调整曲线或选择预设；Bezier 可切换值／速度视图，再点击 `Apply`。
 4. 一次 AE 撤销即可恢复本次应用前的状态。
 
-支持多段保形插点与删除、切线吸附、整体平滑、多属性应用、EaseCopy、预设排序／导入／导出、主题与四语言界面。标量和等长数值数组的多段 Bezier 默认按可见锚点写入原生关键帧与 Temporal Ease，不再整段烘焙；含保形隐藏节点的可见区段使用明确报告的形状保留采样。共享 Position 等空间属性的负速度会被 AE 钳为零，这类情况也使用局部形状保留采样，不冒充原生负速度。Elastic／Bounce 在 1.3.0 起默认写入稀疏物理关键帧（仅极值点，带真实切线），可在 `设置 → 图表 → 物理稀疏关键帧` 关闭；跨度不足两帧或无法规划时自动回退为采样关键帧。Velo 生成的中间帧带有专用标签，可用 EaseCopy 区的“清除烘焙”一键移除，不会误删你自己的关键帧。旧单段数组路径继续使用采样关键帧。
+支持四种缓动模式（Linear／Attack／Return／Yoyo）、Overshoot 曲线、多段保形插点与删除、切线吸附、整体平滑、实时预览（单步撤销）、多属性应用、EaseCopy、预设排序／导入／导出、满足 WCAG AA 对比度的主题与四语言界面。Position、Scale、Anchor Point、Color 等多维属性与标量的 Bezier 曲线默认写入原生关键帧与 Temporal Ease，单段不再密集烘焙为 25 个关键帧，并保留向上过冲；含保形隐藏节点的可见区段使用明确报告的形状保留采样。共享 Position 等空间属性的负速度会被 AE 钳为零，这类情况也使用局部形状保留采样，不冒充原生负速度。Elastic／Bounce 默认写入稀疏物理关键帧（仅极值点，带真实切线），In-Out 曲线保持真正的 In-Out 形态，不再退化为 Out，可在 `设置 → 图表 → 物理稀疏关键帧` 关闭；跨度不足两帧或无法规划时自动回退为采样关键帧。对同一选区重复应用结果幂等。Velo 生成的中间帧带有专用标签，可用 EaseCopy 区的“清除烘焙”一键移除，不会误删你自己的关键帧。
 
 ## 验证与平台边界
 
@@ -76,7 +76,7 @@ reg add "HKCU\Software\Adobe\CSXS.7" /v PlayerDebugMode /t REG_SZ /d 1 /f
 
 以下链接需要联网；安装和基本使用不需要联网。
 
-- [v1.3.0 发布说明与校验值](https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.3.0)
-- [中文完整说明](https://github.com/luoboruodai/velo-curve-editor/blob/v1.3.0/README.zh-CN.md)
+- [v1.4.0 发布说明与校验值](https://github.com/luoboruodai/velo-curve-editor/releases/tag/v1.4.0)
+- [中文完整说明](https://github.com/luoboruodai/velo-curve-editor/blob/v1.4.0/README.zh-CN.md)
 - [English guide](README.en.md)
 - [第三方声明](THIRD_PARTY_NOTICES.md)

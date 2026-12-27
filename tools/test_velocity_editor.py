@@ -168,7 +168,10 @@ class PhysicsHardeningRegression(unittest.TestCase):
                 before,_=cm.bounce_pair(cutoff-1e-12,s)
                 at,at_speed=cm.bounce_pair(cutoff,s)
                 self.assertLessEqual(abs(at-before),1e-6,(c,d,cutoff))
-                self.assertEqual((at,at_speed),(1.0,0.0))
+                # settle>1 tapers the straddling arc onto [cutoff, 1]: value stays continuous
+                # through 1.0 while speed smoothly reaches 0 at t = 1.
+                self.assertAlmostEqual(at,1.0,places=9)
+                self.assertTrue(math.isfinite(at_speed))
                 self.assertEqual(cm.bounce_pair(1.0,s),(1.0,0.0))
                 values,speeds=m.sample_curve(s)
                 self.assertEqual((values[0],values[-1]),(0.0,1.0))

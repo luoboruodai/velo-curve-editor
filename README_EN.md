@@ -2,7 +2,7 @@
 
 **English** · [简体中文](README_CN.md)
 
-> Looking for the **After Effects CEP panel (v1.3.0)** or the project overview? Start at the main [README](README.md) · [中文首页](README.zh-CN.md). This page documents the separate TouchDesigner native COMP (v1.1.0).
+> Looking for the **After Effects CEP panel (v1.4.0)** or the project overview? Start at the main [README](README.md) · [中文首页](README.zh-CN.md). This page documents the separate TouchDesigner native COMP (v1.1.0).
 
 Velo is a native TouchDesigner COMP for **Bezier, Elastic and Bounce** curve editing. It is built with native Panel, Text, Button, Script CHOP, Script SOP, Geometry and Render TOP nodes—no WebRender, HTML browser, external frontend runtime or TD global-theme changes.
 
@@ -70,6 +70,6 @@ for test in tools/test_*.py; do python3 "$test"; done
 bash tools/build_tox.sh
 ```
 
-The v1.1.0 TouchDesigner release contains 69 passing offline regressions, repeated deterministic builds and native TouchDesigner checks. The keyframe export test covers the real settings action, Animation COMP, `fade` channel and editable `keys` table; it does not claim separate manual-drag verification inside Animation Editor.
+At the v1.1.0 TouchDesigner release, 69 offline regressions passed (the current TD suite has since grown to 77 checks across 8 suites), alongside repeated deterministic builds and native TouchDesigner checks. The keyframe export test covers the real settings action, Animation COMP, `fade` channel and editable `keys` table; it does not claim separate manual-drag verification inside Animation Editor.
 
 See [Verification](docs/VERIFICATION.md), [Changelog](CHANGELOG.md) and [TouchDesigner Release Notes](docs/RELEASE_NOTES.md).

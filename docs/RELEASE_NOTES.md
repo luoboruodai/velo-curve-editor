@@ -1,3 +1,7 @@
+> **Latest After Effects release:** see [Velo AE v1.4.0 release notes](RELEASE_v1.4.0.md) for the current AE panel and installer. The notes below are preserved as historical records (AE v1.2.0 and TouchDesigner v1.1.0).
+>
+> **最新 After Effects 版本：** 请查看 [Velo AE v1.4.0 版本说明](RELEASE_v1.4.0.md)；以下内容作为历史记录保留（AE v1.2.0 与 TouchDesigner v1.1.0）。
+
 # Velo 1.2.0 for After Effects
 
 The AE release provides a local CEP panel for Bezier, Elastic and Bounce, multi-point editing, true speed derivatives, EaseCopy, full preset configuration transfer and four interface languages.

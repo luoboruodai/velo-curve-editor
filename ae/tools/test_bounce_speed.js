@@ -306,7 +306,7 @@ function bounceCutoffAnalytic(c, d) {
   return Math.min(1, d * ((1 - Math.pow(c, endK)) / (1 - c) - 0.5));
 }
 
-test('bounce settle > 1 cutoff is value-continuous with an exact [1, 0] endpoint', () => {
+test('bounce settle > 1 tapered tail is value-continuous with an exact [1, 0] endpoint', () => {
   const cases = [
     [0.95, 1.8], [0.5, 1.2], [0.7, 0.9], [0.9, 0.3], [0.9985003750625235, 0.01],
     [Math.sqrt(0.999), 0.5], [0.999, 0.05], [0.3, 2], [0.02, 2]
@@ -323,13 +323,42 @@ test('bounce settle > 1 cutoff is value-continuous with an exact [1, 0] endpoint
       const left = model.valueAndSpeed(state, cutoff * (1 - 1e-13));
       const at = model.valueAndSpeed(state, cutoff);
       assert.ok(Math.abs(left[0] - at[0]) <= 1e-6, `jump ${Math.abs(left[0] - at[0])} at ${restitution}/${bounce_period}`);
-      assert.deepStrictEqual(at, [1, 0]);
+      close(at[0], 1, 1e-9, 'tapered arc starts at v = 1');
+      assert.ok(at[1] <= 1e-9, `tapered arc launches downward or rests, got speed ${at[1]}`);
     }
     const samples = model.sample(state, 1001);
     samples.values.forEach((value) => assert.ok(Number.isFinite(value)));
     samples.speeds.forEach((speed) => assert.ok(Number.isFinite(speed)));
   });
   assert.ok(interiorCutoffs >= 6, 'exercised interior cutoffs');
+});
+
+test('bounce settle > 1 amplitude taper removes slider discontinuities (was up to 0.999)', () => {
+  function maxStepJump(pairs) {
+    let prev = null;
+    let worst = 0;
+    pairs.forEach(([restitution, bounce_period]) => {
+      const values = model.sample(model.normalize({ mode: 'bounce', direction: 'out', restitution, bounce_period }), 257).values;
+      if (prev) {
+        for (let i = 0; i < values.length; i += 1) worst = Math.max(worst, Math.abs(values[i] - prev[i]));
+      }
+      prev = values;
+    });
+    return worst;
+  }
+  // Fine sweeps straddling the old integer-endK jump locations (old jumps: 0.25..0.999).
+  [[0.5, 1.005], [0.85, 0.743], [0.95, 0.6897], [0.99, 0.673], [Math.sqrt(0.999), 0.67]].forEach(([c, d0]) => {
+    const pairs = [];
+    for (let i = -25; i <= 25; i += 1) pairs.push([c, d0 * (1 + i * 0.0005)]);
+    const jump = maxStepJump(pairs);
+    assert.ok(jump < 0.01, `period sweep c=${c} near d=${d0}: jump ${jump.toFixed(4)}`);
+  });
+  [[0.5, 0.817], [1.0, 0.497]].forEach(([d, c0]) => {
+    const pairs = [];
+    for (let i = -25; i <= 25; i += 1) pairs.push([c0 * (1 + i * 0.0005), d]);
+    const jump = maxStepJump(pairs);
+    assert.ok(jump < 0.01, `cor sweep d=${d} near c=${c0}: jump ${jump.toFixed(4)}`);
+  });
 });
 
 test('bounce with bounce_period 2 and tiny restitution rises continuously instead of collapsing flat', () => {
@@ -367,15 +396,19 @@ test('bounce stays finite when restitution approaches sqrt(0.999) at minimum bou
   });
 });
 
-test('bounceBreakpoints reports the exact cutoff where the speed polyline jumps', () => {
+test('bounceBreakpoints reports the exact cutoff where the tapered tail starts', () => {
   [[0.95, 1.8], [0.5, 1.2], [0.7, 0.9], [0.9, 0.3], [0.9985003750625235, 0.01]].forEach(([restitution, bounce_period]) => {
     const state = model.normalize({ mode: 'bounce', direction: 'out', restitution, bounce_period });
     const events = model.bounceBreakpoints(state, 800);
     assert.ok(events.length > 0 && events.every((event) => event > 0 && event < 1));
     const last = events[events.length - 1];
     close(last, bounceCutoffAnalytic(state.restitution, state.bounce_period), 1e-12);
-    assert.strictEqual(model.valueAndSpeed(state, last)[1], 0);
-    assert.ok(Math.abs(model.valueAndSpeed(state, last - 1e-9)[1]) > 1e-3, 'left speed is non-zero at the reported cutoff');
+    const at = model.valueAndSpeed(state, last);
+    close(at[0], 1, 1e-9, 'value is 1 at the cutoff');
+    const leftSpeed = model.valueAndSpeed(state, last - 1e-9)[1];
+    assert.ok(Math.abs(leftSpeed) > 1e-3, 'left speed is non-zero at the reported cutoff');
+    assert.ok(Math.abs(at[1] - leftSpeed) > 1e-3, 'speed cusp at the cutoff');
+    assert.deepStrictEqual(model.valueAndSpeed(state, 1), [1, 0]);
   });
 });
 

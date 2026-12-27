@@ -49,14 +49,25 @@ def privacy_rejection(version, base, name, content):
     return None
 
 
+expected_version = (builder.ROOT / 'VERSION').read_text(encoding='utf-8').strip()
+
 with tempfile.TemporaryDirectory(prefix='velo-release-test-') as temporary:
     directory = Path(temporary)
     first = directory / 'VeloAE_test_macOS_Windows.zip'
     second = directory / 'VeloAE_test_rebuilt.zip'
-    report = builder.build_release(first, allow_dirty=True, source_date_epoch=1767225600)
-    rebuilt = builder.build_release(second, allow_dirty=True, source_date_epoch=1767225600)
+    text_write_newlines = []
+    real_open = Path.open
+
+    def spy_open(self, mode='r', *args, **kwargs):
+        if 'w' in mode and 'b' not in mode and self.name.endswith(('.manifest.json', '_SHA256SUMS.txt')):
+            text_write_newlines.append((self.name, kwargs.get('newline')))
+        return real_open(self, mode, *args, **kwargs)
+
+    with patch.object(Path, 'open', spy_open):
+        report = builder.build_release(first, allow_dirty=True, source_date_epoch=1767225600)
+        rebuilt = builder.build_release(second, allow_dirty=True, source_date_epoch=1767225600)
     expected = sorted([f'com.velo.curveeditor/{name}' for name in builder.PANEL_FILES] + list(builder.GUIDE_FILES))
-    check(report['version'] == '1.3.0', 'release version is synchronized across the manifest and host')
+    check(report['version'] == expected_version == builder.version_info(), f'release version {expected_version} is synchronized across VERSION, the manifest and host')
     check(report['sha256'] == rebuilt['sha256'] and first.read_bytes() == second.read_bytes(), 'identical source and timestamp produce an identical ZIP')
     check(report['sourceDirty'] == rebuilt['sourceDirty'], 'build reports the actual reviewed-source state')
     check('js/physics-plan.js' in builder.PANEL_FILES, 'physics planner is in the release whitelist')
@@ -67,18 +78,23 @@ with tempfile.TemporaryDirectory(prefix='velo-release-test-') as temporary:
         check('com.velo.curveeditor/js/physics-plan.js' in archive.namelist(), 'archive ships com.velo.curveeditor/js/physics-plan.js')
         check(all('\\' not in name and not name.startswith('/') and '..' not in Path(name).parts for name in archive.namelist()), 'archive paths are portable and cannot escape the destination')
         manifest = archive.read('com.velo.curveeditor/CSXS/manifest.xml').decode('utf-8')
-        check(manifest.count('1.3.0') == 2, 'both bundled manifest versions are correct')
+        check(manifest.count(expected_version) == 2, f'both bundled manifest versions match VERSION ({expected_version})')
         check(archive.read('README.md') == (ROOT / 'packaging' / 'README.md').read_bytes(), 'offline Chinese guide matches the reviewed bytes')
         check(archive.read('README.en.md') == (ROOT / 'packaging' / 'README.en.md').read_bytes(), 'offline English guide matches the reviewed bytes')
         check(all(not name.endswith(('.debug', '.pyc', '.log')) and 'private/' not in name for name in archive.namelist()), 'debug files, private verification and logs are excluded')
     check(hashlib.sha256(first.read_bytes()).hexdigest() == report['sha256'], 'SHA-256 is calculated from the actual final ZIP')
     manifest_path = first.with_suffix('.manifest.json')
+    check(b'\r' not in manifest_path.read_bytes(), 'release manifest JSON is written with LF line endings')
     recorded = json.loads(manifest_path.read_text(encoding='utf-8'))
     check(recorded['bytes'] == first.stat().st_size and recorded['files'], 'final size and per-file hashes are recorded')
     check(len(recorded['files']) == len(expected) == 13, 'release manifest records all 10 whitelisted panel files and 3 guides')
     check('com.velo.curveeditor/js/physics-plan.js' in {entry['path'] for entry in recorded['files']}, 'release manifest hashes the physics planner')
-    checksums = first.parent / 'VeloAE_v1.3.0_SHA256SUMS.txt'
-    check(checksums.read_text(encoding='utf-8').strip() == f'{rebuilt["sha256"]}  {second.name}', 'external checksum points to the latest validated ZIP filename')
+    checksums = first.parent / f'VeloAE_v{expected_version}_SHA256SUMS.txt'
+    check(checksums.read_bytes() == f'{rebuilt["sha256"]}  {second.name}\n'.encode('utf-8'), 'external checksum points to the latest validated ZIP filename with LF line endings')
+    check(
+        len(text_write_newlines) == 4 and all(newline == '\n' for _, newline in text_write_newlines),
+        f'manifest JSON and SHA256SUMS open with explicit newline="\\n" so Windows builds stay LF: {text_write_newlines}',
+    )
     for guide in ('README.md', 'README.en.md'):
         builder.validate_guide(ROOT / 'packaging' / guide)
     check(True, 'offline cross-language and third-party links resolve')

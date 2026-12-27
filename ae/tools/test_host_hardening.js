@@ -8,6 +8,7 @@ const vm = require('node:vm');
 const HOST_JSX_PATH = process.env.VELO_HOST_JSX
   ? path.resolve(process.env.VELO_HOST_JSX)
   : path.join(__dirname, '../VeloAE/jsx/hostscript.jsx');
+const EXPECTED_VERSION = fs.readFileSync(path.join(__dirname, '../../VERSION'), 'utf8').trim();
 
 let checks = 0;
 const failures = [];
@@ -892,7 +893,7 @@ scenario('Frozen Contract: version, AUX_LABEL, exports, inspect() fps/frameDurat
   const prop = new Property({ name: 'Opacity', times: [0, 1], values: [0, 100] });
   const { host, app } = hostWith([prop], { frameDuration: 1 / 24 });
 
-  check(host.version === '1.3.0', 'VeloAE.version === "1.3.0"', `got ${JSON.stringify(host.version)}`);
+  check(host.version === EXPECTED_VERSION, `VeloAE.version === "${EXPECTED_VERSION}"`, `got ${JSON.stringify(host.version)}`);
   check(host.AUX_LABEL === 14, 'VeloAE.AUX_LABEL === 14', `got ${JSON.stringify(host.AUX_LABEL)}`);
 
   for (const name of ['ping', 'inspect', 'readCurve', 'apply', 'exportPresetFile', 'easeCopyCopy', 'easeCopyPaste', 'stringify']) {
@@ -903,7 +904,7 @@ scenario('Frozen Contract: version, AUX_LABEL, exports, inspect() fps/frameDurat
   }
 
   const ping = call(host, 'ping');
-  check(ping.ok && ping.engine === 'VeloAE/1.3.0', 'ping() reports VeloAE/1.3.0', ping);
+  check(ping.ok && ping.engine === `VeloAE/${EXPECTED_VERSION}`, `ping() reports VeloAE/${EXPECTED_VERSION}`, ping);
 
   const inspection = call(host, 'inspect');
   check(inspection.ok === true, 'inspect() succeeds on valid selection', inspection);
@@ -2117,7 +2118,6 @@ scenario('Scenario 17: inspect() returns startTime, endTime, durationSec for a v
 // Summary
 // ---------------------------------------------------------------------------
 
-console.log(`1..${checks}`);
 console.log(`# pass ${checks - failures.length}`);
 console.log(`# fail ${failures.length}`);
 if (failures.length) {
@@ -2127,3 +2127,4 @@ if (failures.length) {
   }
   process.exitCode = 1;
 }
+console.log(`1..${checks}`);
