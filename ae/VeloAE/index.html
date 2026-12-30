@@ -11,7 +11,7 @@
     <main class="main-content">
       <div class="container">
         <header class="header">
-          <div id="status" class="status header-status" role="status" aria-live="polite"><span id="healthDot" class="health-dot" data-state="ready" aria-hidden="true"></span><span id="statusText">就绪</span></div>
+          <div id="status" class="status header-status sr-only" role="status" aria-live="polite"><span id="healthDot" class="health-dot" data-state="ready" aria-hidden="true"></span><span id="statusText">就绪</span></div>
           <div class="mode-group" role="group" aria-label="曲线模式" data-i18n-aria-label="group.curveModes">
             <button class="mode-btn active" data-mode="bezier" title="Bezier">Bezier</button>
             <button class="mode-btn" data-mode="elastic" title="Elastic">Elastic</button>
@@ -67,7 +67,7 @@
               <label><span data-i18n="param.firstBounce">首弹</span> <output id="firstBounceValue">0.50</output><input id="firstBounceSlider" type="range" min="0" max="100" value="50" title="首弹" aria-label="首弹" data-i18n-title="param.firstBounce" data-i18n-aria-label="param.firstBounce"></label>
             </div>
           </div>
-          <div id="overshootParamsPanel" class="param-group slider-only">
+          <div id="overshootParamsPanel" class="param-group slider-only" hidden>
             <label><span data-i18n="param.overshoot">超调</span> <output id="overshootValue">1.00</output><input id="overshootSlider" type="range" min="0" max="200" value="100" title="超调" aria-label="超调" data-i18n-title="param.overshoot" data-i18n-aria-label="param.overshoot"></label>
           </div>
         </section>

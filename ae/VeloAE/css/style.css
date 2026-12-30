@@ -101,7 +101,10 @@ button, input, select { font: inherit; }
 button { color: var(--text-color); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 button, .preset-item, select, input[type="text"] { outline: none; }
 button:focus-visible, .preset-item:focus-visible, select:focus-visible, input:focus-visible { border-color: var(--btn-active-bg); box-shadow: 0 0 0 1px var(--btn-active-bg); }
-button:disabled { opacity: 0.42; cursor: not-allowed; }
+/* Offset 2px focus ring stays legible on accent-filled controls and clear of neighbours (ranges/switches use thumb/track rings) */
+button:focus-visible, .preset-item:focus-visible, select:focus-visible, input:not([type="range"]):not([type="checkbox"]):focus-visible { outline: 2px solid var(--btn-active-bg); outline-offset: 2px; box-shadow: none; }
+button:focus-visible, .preset-item:focus-visible { position: relative; z-index: 2; }
+button:disabled { opacity: 0.58; cursor: not-allowed; }
 
 output,
 input[type="number"],
@@ -166,11 +169,16 @@ input[type="number"],
 .view-btn.active, .view-btn.active:hover { background: var(--btn-active-bg); color: var(--text-on-accent); box-shadow: var(--shadow-sm); }
 .direction-btn:not(:disabled):hover, .settings-btn:not(:disabled):hover, .action-btn:not(:disabled):hover, .secondary-btn:not(:disabled):hover, #copyJsonBtn:not(:disabled):hover, .close-btn:not(:disabled):hover, .easecopy-actions button:not(:disabled):hover { background: var(--btn-hover-bg); }
 .mode-btn.active, .mode-btn.active:hover { background: var(--btn-active-bg); color: var(--text-on-accent); box-shadow: var(--shadow-sm); }
-/* Easing-mode selector: 5-way segmented control above the parameter panels (wraps to 3+2 when narrow) */
-.ease-mode-group { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center; gap: 2px; min-width: 0; margin-bottom: 6px; padding: 2px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-tabs); }
-.ease-mode-btn { min-width: 0; height: 28px; padding: 0 4px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted-color); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
+/* Easing-mode selector: subordinate 5-way segmented control above the parameter panels.
+   Sits one tier below the primary curve-mode bar (tinted accent, 30px track) and wraps to a
+   balanced 3-over-2 grid when narrow instead of leaving an empty third cell. */
+.ease-mode-group { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center; gap: 2px; min-width: 0; margin-bottom: var(--space-1); padding: 2px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-tabs); }
+.ease-mode-btn { min-width: 0; height: 24px; padding: 0 4px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted-color); font-size: 11px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
 .ease-mode-btn:not(:disabled):not(.active):hover { background: var(--surface-hover-subtle); color: var(--text-color); }
-.ease-mode-btn.active, .ease-mode-btn.active:hover { background: var(--btn-active-bg); color: var(--text-on-accent); box-shadow: var(--shadow-sm); }
+.ease-mode-btn.active, .ease-mode-btn.active:hover { background: var(--accent-faint); color: var(--text-color); box-shadow: inset 0 0 0 1px var(--accent-soft); }
+.ease-mode-btn.active:focus-visible { box-shadow: inset 0 0 0 1px var(--accent-soft); }
+/* Keep unavailable wheel modes legible (3.9:1 on --surface-tabs) instead of fading labels to ~2.5:1 */
+.ease-mode-btn:disabled, .ease-mode-btn:disabled:hover { background: transparent; color: var(--subtle-color); opacity: 1; }
 button:not(:disabled):active { transform: translateY(1px); }
 
 /* ==========================================================================
@@ -208,32 +216,39 @@ button:not(:disabled):active { transform: translateY(1px); }
 #copyJsonBtn { flex: 0 0 58px; min-width: 0; padding: 0 6px; border: 1px solid var(--input-border); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: var(--btn-bg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease-out); }
 #copyJsonBtn:active { background: var(--btn-active-bg); color: var(--text-on-accent); }
 
-input[type="range"] { appearance: none; -webkit-appearance: none; width: 100%; height: 4px; margin: 0; padding: 0; background: linear-gradient(to right, var(--btn-active-bg) var(--fill, 50%), #5c5c5c var(--fill, 50%)); border-radius: var(--radius-pill); cursor: pointer; }
+input[type="range"] { appearance: none; -webkit-appearance: none; width: 100%; height: 4px; margin: 0; padding: 0; background: linear-gradient(to right, var(--btn-active-bg) var(--fill, 50%), var(--slider-track) var(--fill, 50%)); border-radius: var(--radius-pill); cursor: pointer; }
 input[type="range"]::-moz-range-track { height: 4px; border-radius: var(--radius-pill); background: var(--slider-track); }
 input[type="range"]::-moz-range-progress { height: 4px; border-radius: var(--radius-pill); background: var(--btn-active-bg); }
 input[type="range"]::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--slider-thumb); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); cursor: pointer; transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
 input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--slider-thumb); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); cursor: pointer; transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
-input[type="range"]:hover::-webkit-slider-thumb { background: #ffffff; transform: scale(1.08); }
-input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.15); }
+input[type="range"]:not(:disabled):hover::-webkit-slider-thumb { background: #ffffff; transform: scale(1.08); }
+input[type="range"]:not(:disabled):active::-webkit-slider-thumb { transform: scale(1.15); }
 input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--panel-bg), 0 0 0 4px var(--btn-active-bg); }
-input[type="range"]:hover::-moz-range-thumb { background: #ffffff; transform: scale(1.08); }
-input[type="range"]:active::-moz-range-thumb { transform: scale(1.15); }
+input[type="range"]:not(:disabled):hover::-moz-range-thumb { background: #ffffff; transform: scale(1.08); }
+input[type="range"]:not(:disabled):active::-moz-range-thumb { transform: scale(1.15); }
 input[type="range"]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 2px var(--panel-bg), 0 0 0 4px var(--btn-active-bg); }
+/* Disabled sliders drop the accent fill so an inactive control never reads as live */
+input[type="range"]:disabled { background: var(--slider-track); cursor: not-allowed; }
+input[type="range"]:disabled::-moz-range-progress { background: transparent; }
+input[type="range"]:disabled::-webkit-slider-thumb { background: var(--muted-color); box-shadow: none; cursor: not-allowed; }
+input[type="range"]:disabled::-moz-range-thumb { background: var(--muted-color); box-shadow: none; cursor: not-allowed; }
+.slider-only label.control-inactive output { color: var(--muted-color); }
+.slider-only label.control-inactive { opacity: 0.62 !important; }
 #ampSlider, #freqSlider, #corSlider, #periodSlider, #stiffSlider, #settleSlider, #heavySlider, #firstBounceSlider, #overshootSlider { width: 100%; min-width: 0; }
+/* Contextual overshoot row: join the surrounding slider rhythm without a divider colliding with the track above */
+#overshootParamsPanel:not([hidden]) { margin-top: 5px; padding-top: 0; }
 
 /* ==========================================================================
    Action Hierarchy & EaseCopy Strip
    ========================================================================== */
 .actions { margin-top: auto; flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .action-btn-group { display: flex; gap: 5px; min-width: 0; }
-.action-btn { flex: 1; min-width: 0; height: 30px; padding: 0 4px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--btn-bg); color: var(--text-color); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), inset 0 -1px 0 rgba(0, 0, 0, 0.2), inset 0 0 0 1px rgba(0, 0, 0, 0.12); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
-.action-btn:not(:disabled):active { transform: translateY(1px); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.05), inset 0 0 0 1px rgba(0, 0, 0, 0.18); }
+.action-btn { flex: 1; min-width: 0; height: 30px; padding: 0 4px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--btn-bg); color: var(--text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
 .host-actions { display: flex; align-items: center; gap: 6px; min-width: 0; }
 #inspectBtn, #readCurveBtn { flex: 0 1 96px; min-width: 0; padding: 0 var(--space-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#applyBtn { flex: 1; min-width: 72px; height: 36px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: var(--btn-active-bg); color: var(--text-on-accent); font-size: 13px; font-weight: 600; letter-spacing: 0.01em; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 -1px 0 rgba(0, 0, 0, 0.24), inset 0 0 0 1px rgba(0, 0, 0, 0.16), var(--shadow-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
+#applyBtn { flex: 1; min-width: 72px; height: 36px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: var(--btn-active-bg); color: var(--text-on-accent); font-size: 13px; font-weight: 600; letter-spacing: 0.01em; box-shadow: var(--shadow-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
 #applyBtn:hover { background: var(--btn-active-hover-bg); }
-#applyBtn:not(:disabled):hover { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(0, 0, 0, 0.26), inset 0 0 0 1px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.32); }
-#applyBtn:not(:disabled):active { transform: translateY(1px); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.32), inset 0 -1px 0 rgba(255, 255, 255, 0.06), inset 0 0 0 1px rgba(0, 0, 0, 0.2), 0 1px 1px rgba(0, 0, 0, 0.24); }
+#applyBtn:not(:disabled):hover { box-shadow: 0 2px 8px var(--accent-soft); }
 .secondary-btn { min-height: 30px; padding: 0 var(--space-3); border: 1px solid var(--input-border); border-radius: var(--radius-sm); background: var(--btn-bg); transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
 .secondary-btn.full-width { width: 100%; margin-top: var(--space-2); }
 
@@ -431,6 +446,9 @@ select { min-width: 120px; padding: 5px var(--space-2); color: var(--text-color)
    Global Guards, Reduced Motion & Responsive Degradation
    ========================================================================== */
 [hidden] { display: none !important; }
+/* Visually hidden, still announced: keeps #status as a live region without header footprint */
+.sr-only { position: absolute; width: 1px; height: 1px; min-height: 0; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+.sr-only .health-dot { animation: none; }
 .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { animation: none !important; transition-property: opacity, background-color, border-color, color !important; transition-duration: 150ms !important; transition-timing-function: var(--ease-out) !important; transform: none !important; }
 .reduce-motion .switch input:checked + .switch-track::after { transform: translateX(16px) !important; }
 
@@ -448,7 +466,8 @@ select { min-width: 120px; padding: 5px var(--space-2); color: var(--text-color)
   .app-container:not(.compact-mode) .preset-item { flex: 0 0 var(--preset-box-size); width: var(--preset-box-size); height: var(--preset-box-size); }
   .panel-resizer { display: none; }
   .app-container.compact-mode .preset-panel { display: none; }
-  #inspectBtn { flex-basis: 82px; padding: 0 6px; }
+  #inspectBtn, #readCurveBtn { flex: 1 1 0; padding: 0 6px; }
+  #applyBtn { flex: 1.4 1 0; min-width: 64px; }
   .action-btn { min-width: 0; padding: 0 2px; }
   .easecopy-group > header { height: auto; min-height: 16px; gap: var(--space-2); }
   .easecopy-actions { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
@@ -467,23 +486,44 @@ select { min-width: 120px; padding: 5px var(--space-2); color: var(--text-color)
   .app-container.compact-mode .main-content { min-height: 100vh; }
 }
 
-/* Narrow main-content (<360px): 3-column action grid keeps JA/KO/EN labels unclipped */
+/* Narrow main-content: <360px 5 action buttons wrap as a filled 3-over-2 grid (6-col span 2/3,
+   no empty bottom-right cell); <320px ease-mode row wraps with the same 3-over-2 rhythm */
 @supports not (container-type: inline-size) {
   @media (max-width: 520px) {
     .action-btn-group { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
     .direction-btn { width: auto; min-width: 48px; flex: 0 0 auto; padding: 0 8px; }
   }
-  @media (max-width: 360px) {
-    .ease-mode-group { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 376px) {
+    .action-btn-group { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .action-btn-group .action-btn { grid-column: span 2; }
+    .action-btn-group .action-btn:nth-child(4),
+    .action-btn-group .action-btn:nth-child(5) { grid-column: span 3; }
+  }
+  @media (max-width: 320px) {
+    .ease-mode-group { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .ease-mode-btn:nth-child(-n+3) { grid-column: span 2; }
+    .ease-mode-btn:nth-child(n+4) { grid-column: span 3; }
   }
 }
 @supports (container-type: inline-size) {
   @container (max-width: 360px) {
-    .action-btn-group { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+    .action-btn-group { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+    .action-btn-group .action-btn { grid-column: span 2; }
+    .action-btn-group .action-btn:nth-child(4),
+    .action-btn-group .action-btn:nth-child(5) { grid-column: span 3; }
     .direction-btn { width: auto; min-width: 48px; flex: 0 0 auto; padding: 0 8px; }
-    .ease-mode-group { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @container (max-width: 320px) {
+    .ease-mode-group { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .ease-mode-btn:nth-child(-n+3) { grid-column: span 2; }
+    .ease-mode-btn:nth-child(n+4) { grid-column: span 3; }
   }
 }
+
+/* Keep accent drop-shadows out of the 2px focus-ring gap on active/filled buttons */
+button.mode-btn:focus-visible, button.view-btn:focus-visible, button.ease-mode-btn:focus-visible,
+button.direction-btn:focus-visible, button.settings-btn:focus-visible, button.action-btn:focus-visible,
+button.secondary-btn:focus-visible, button#applyBtn:focus-visible, button#copyJsonBtn:focus-visible { box-shadow: none; }
 
 /* Continuous corners (Chrome/Edge 139+); older CEP Chromium keeps plain border-radius */
 @supports (corner-shape: superellipse(1.25)) {

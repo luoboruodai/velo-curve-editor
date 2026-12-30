@@ -26,7 +26,7 @@
     ampValue: $('ampValue'), freqValue: $('freqValue'), corValue: $('corValue'), periodValue: $('periodValue'),
     stiff: $('stiffSlider'), settle: $('settleSlider'), heavy: $('heavySlider'), firstBounce: $('firstBounceSlider'),
     stiffValue: $('stiffValue'), settleValue: $('settleValue'), heavyValue: $('heavyValue'), firstBounceValue: $('firstBounceValue'),
-    easeModeGroup: $('easeModeGroup'), overshoot: $('overshootSlider'), overshootValue: $('overshootValue'),
+    easeModeGroup: $('easeModeGroup'), overshootPanel: $('overshootParamsPanel'), overshoot: $('overshootSlider'), overshootValue: $('overshootValue'),
     sparseKeys: $('sparseKeysToggle'),
     preview: $('previewCanvas'), previewPlay: $('previewPlayBtn'), previewDuration: $('previewDuration'),
     doneSettings: $('doneSettingsBtn'), importPresets: $('importPresetsBtn'), exportPresets: $('exportPresetsBtn'), presetFile: $('presetFileInput'), exportPath: $('presetExportPath'),
@@ -201,15 +201,21 @@
       ? 'status.ready'
       : ({ warning: 'status.compactWarning', busy: 'status.compactBusy', error: 'status.compactError' }[health] || 'status.ready');
     const compactText = i18n.t(compactKey);
-    if (ui.statusText.textContent !== compactText) ui.statusText.textContent = compactText;
-    ui.status.title = text;
-    ui.status.classList.toggle('error', currentStatus.isError);
-    ui.healthDot.dataset.state = health;
-    ui.status.dataset.state = health;
-    if (ui.toastText.textContent !== text) ui.toastText.textContent = text;
-    ui.toast.dataset.state = health;
-    ui.toastDot.dataset.state = health;
-    ui.toast.setAttribute('role', currentStatus.isError ? 'alert' : 'status');
+    // The header badge (#status / #statusText / #healthDot) is visually hidden and may be
+    // dropped from the DOM; the toast carries every visible status on its own.
+    if (ui.statusText && ui.statusText.textContent !== compactText) ui.statusText.textContent = compactText;
+    if (ui.status) {
+      ui.status.title = text;
+      ui.status.classList.toggle('error', currentStatus.isError);
+      ui.status.dataset.state = health;
+    }
+    if (ui.healthDot) ui.healthDot.dataset.state = health;
+    if (ui.toastText && ui.toastText.textContent !== text) ui.toastText.textContent = text;
+    if (ui.toast) {
+      ui.toast.dataset.state = health;
+      ui.toast.setAttribute('role', currentStatus.isError ? 'alert' : 'status');
+    }
+    if (ui.toastDot) ui.toastDot.dataset.state = health;
   }
 
   function scheduleToastDismiss() {
@@ -234,8 +240,10 @@
     toastCloseTimer = 0;
     toastOpen = false;
     toastClosing = false;
-    ui.toast.classList.remove('visible', 'closing');
-    ui.toast.hidden = true;
+    if (ui.toast) {
+      ui.toast.classList.remove('visible', 'closing');
+      ui.toast.hidden = true;
+    }
     currentStatus = { key: 'status.ready', params: {}, isError: false, warnings: [], notices: [] };
     renderStatus();
   }
@@ -245,8 +253,8 @@
     clearTimeout(statusTimer);
     statusTimer = null;
     toastClosing = true;
-    ui.toast.classList.remove('visible');
-    if (multiPointReducedMotion()) {
+    if (ui.toast) ui.toast.classList.remove('visible');
+    if (multiPointReducedMotion() || !ui.toast) {
       finishToastClose();
       return;
     }
@@ -271,6 +279,7 @@
     clearTimeout(toastCloseTimer);
     toastCloseTimer = 0;
     renderStatus();
+    if (!ui.toast) return;
     const wasHidden = ui.toast.hidden;
     ui.toast.hidden = false;
     ui.toast.classList.remove('closing');
@@ -279,11 +288,13 @@
     scheduleToastDismiss();
   }
 
-  ui.toastClose.addEventListener('click', closeToast);
-  ui.toast.addEventListener('pointerenter', pauseToastDismiss);
-  ui.toast.addEventListener('pointerleave', resumeToastDismiss);
-  ui.toast.addEventListener('focusin', pauseToastDismiss);
-  ui.toast.addEventListener('focusout', resumeToastDismiss);
+  if (ui.toastClose) ui.toastClose.addEventListener('click', closeToast);
+  if (ui.toast) {
+    ui.toast.addEventListener('pointerenter', pauseToastDismiss);
+    ui.toast.addEventListener('pointerleave', resumeToastDismiss);
+    ui.toast.addEventListener('focusin', pauseToastDismiss);
+    ui.toast.addEventListener('focusout', resumeToastDismiss);
+  }
 
   function translatedError(key, params) {
     const error = new Error(key);
@@ -358,6 +369,35 @@
   function wheelEaseActive(curveState) {
     const target = curveState || state;
     return Boolean(target && typeof target.ease_mode === 'string' && target.ease_mode !== 'standard');
+  }
+
+  // curve-model's fallbackEasePlan() gives attack/return/yoyo their own keyframe plans that
+  // replace the curve family outright, so Elastic/Bounce parameters never take part. Keep those
+  // modes Bezier-only; standard and linear stay available in every family.
+  const BEZIER_ONLY_EASE_MODES = ['attack', 'return', 'yoyo'];
+
+  function easeModeAllowedForMode(mode, easeMode) {
+    return mode === 'bezier' || !BEZIER_ONLY_EASE_MODES.includes(easeMode);
+  }
+
+  // Single normalization gate for every state entry point (mode switch, preset, JSON paste,
+  // host read, drag cancel): Elastic/Bounce can never keep a Bezier-only wheel mode.
+  function normalizeFamilyEaseMode(curveState) {
+    if (curveState && !easeModeAllowedForMode(curveState.mode, curveState.ease_mode)) curveState.ease_mode = 'standard';
+    return curveState;
+  }
+
+  function easeModeUnavailableTitle(easeMode) {
+    const templates = {
+      'zh-CN': '{mode}仅适用于 {bezier} 曲线',
+      en: '{mode} is only available for {bezier} curves',
+      ja: '{mode}は {bezier} カーブ専用です',
+      ko: '{mode}은(는) {bezier} 곡선에서만 사용할 수 있습니다'
+    };
+    const template = templates[i18n.getLanguage()] || templates.en;
+    return template
+      .replace('{mode}', i18n.t(`mode.${easeMode}`))
+      .replace('{bezier}', i18n.t('mode.bezier'));
   }
 
   // state.overshoot spans 0..2 (not 0..1), so physicsScalar() cannot be reused for it.
@@ -721,6 +761,19 @@
   }
 
   function drawHandles(ctx, metrics) {
+    // Easing-wheel modes draw a generated curve from model.sample() rather than the stored
+    // Bezier segments or physics handles; showing those would plant stale anchors (e.g. at
+    // (1, 1) for yoyo) and misleading handles, so only the real curve endpoints are marked.
+    if (wheelEaseActive(state)) {
+      const speedView = state.mode === 'bezier' && editView === 'speed';
+      const values = speedView ? metrics.samples.speeds : metrics.samples.values;
+      const range = speedView ? metrics.speedRange : metrics.valueRange;
+      const startValue = Number.isNaN(values[0]) ? 0 : model.clamp(values[0], range[0], range[1]);
+      const endValue = Number.isNaN(values[values.length - 1]) ? 0 : model.clamp(values[values.length - 1], range[0], range[1]);
+      drawAnchor(ctx, metrics.left, toY(startValue, range, metrics));
+      drawAnchor(ctx, metrics.left + metrics.width, toY(endValue, range, metrics));
+      return;
+    }
     if (state.mode === 'bezier' && state.segments) {
       const anchors = multiBezierPositions(metrics);
       const snappingIndex = drag && drag.snapTangent ? drag.segmentIndex + (drag.pointIndex === 2 ? 1 : 0) : -1;
@@ -762,17 +815,16 @@
       drawHandle(ctx, points.first[0], points.first[1], false, pointInteraction(points.first[0], points.first[1]));
       drawHandle(ctx, points.second[0], points.second[1], false, pointInteraction(points.second[0], points.second[1]));
     } else if (state.mode === 'elastic') {
-      const gain = state.elastic_gain;
-      const control = [metrics.left + (0.5 / state.frequency) * metrics.width, toY(state.direction === 'in' ? gain : 1 - gain, metrics.valueRange, metrics)];
-      const decay = [metrics.left + metrics.width, toY((state.decay - 1) / 19, metrics.valueRange, metrics)];
+      const handles = physicsHandlePoints(metrics);
+      const control = handles.control;
+      const decay = handles.decay;
       drawLine(ctx, [[control[0], metrics.top + metrics.height], control], '#555555', 1);
       drawLine(ctx, [[decay[0], metrics.top + metrics.height], decay], '#555555', 1);
       drawHandle(ctx, control[0], control[1], true, pointInteraction(control[0], control[1]));
       drawHandle(ctx, decay[0], decay[1], true, pointInteraction(decay[0], decay[1]));
     } else {
-      const c = state.restitution;
-      const x = state.bounce_period * (c + 1) * 0.5;
-      const point = [metrics.left + x * metrics.width, toY(1 - c * c, metrics.valueRange, metrics)];
+      const handles = physicsHandlePoints(metrics);
+      const point = handles.control;
       drawLine(ctx, [[point[0], metrics.top + metrics.height], point], '#555555', 1);
       drawHandle(ctx, point[0], point[1], false, pointInteraction(point[0], point[1]));
     }
@@ -789,6 +841,12 @@
     drawGrid(ctx, metrics);
     drawPhysicsOverlay(ctx, metrics);
     const speedView = state.mode === 'bezier' && editView === 'speed';
+    // Curve strokes never paint outside the plot box (e.g. a speed curve leaving a fixed
+    // drag viewport); handles get a small margin so border anchors and hover rings stay whole.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(metrics.left, metrics.top, metrics.width, metrics.height);
+    ctx.clip();
     if (speedView) {
       drawSamples(ctx, metrics.samples.values, mixColor(settings.themeBackground, settings.themeColor, 0.2), 1.1, metrics, false);
       drawSamples(ctx, metrics.samples.speeds, settings.themeColor, 1.8, metrics, true);
@@ -796,7 +854,13 @@
       if (settings.showSpeed) drawSamples(ctx, metrics.samples.speeds, mixColor(settings.themeBackground, settings.themeColor, settings.speedStrength), 1.2, metrics, true);
       drawSamples(ctx, metrics.samples.values, settings.themeColor, 1.7, metrics, false);
     }
+    ctx.restore();
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(metrics.left - 10, metrics.top - 10, metrics.width + 20, metrics.height + 20);
+    ctx.clip();
     drawHandles(ctx, metrics);
+    ctx.restore();
     drawPlayhead();
   }
 
@@ -917,7 +981,7 @@
   }
 
   function updateAnchorLayout() {
-    const multi = state.mode === 'bezier' && Boolean(state.segments);
+    const multi = state.mode === 'bezier' && Boolean(state.segments) && !wheelEaseActive(state);
     if (!multi || editView !== 'value') closeAnchorMenu();
     const count = multi ? model.visibleAnchorCount(state) : 2;
     const extra = multi ? Math.min(180, Math.max(0, count - 4) * 36) : 0;
@@ -968,6 +1032,9 @@
     let controls = null;
     try { controls = model.activePhysicsControls(state.mode, sparseKeysEnabled(), currentEaseMode()); } catch (error) { return; }
     if (!controls) return;
+    // Linear replaces the curve family with a straight line, so the Elastic/Bounce sliders have
+    // no effect while it is active (attack/return/yoyo are Bezier-only and normalized away).
+    const wheel = wheelEaseActive(state);
     Object.keys(PHYSICS_SLIDER_ALIASES).forEach((key) => {
       const slider = ui[key];
       if (!slider) return;
@@ -975,7 +1042,8 @@
       // rather than showing a live slider that would not affect the curve.
       const active = key === 'overshoot'
         ? Boolean(!Array.isArray(controls) && typeof controls === 'object' && controls.overshoot === true)
-        : physicsControlActive(controls, PHYSICS_SLIDER_ALIASES[key]);
+        : physicsControlActive(controls, PHYSICS_SLIDER_ALIASES[key]) && !wheel;
+      if (key === 'overshoot' && ui.overshootPanel) ui.overshootPanel.hidden = !active;
       slider.disabled = !active;
       slider.setAttribute('aria-disabled', String(!active));
       const label = typeof slider.closest === 'function' ? slider.closest('label') : null;
@@ -1026,7 +1094,7 @@
   }
 
   function updateControls() {
-    state = model.normalize(state);
+    state = normalizeFamilyEaseMode(model.normalize(state));
     state.precision = settings.precision;
     state.sparse_keys = settings.sparse_keys;
     updateAnchorLayout();
@@ -1044,8 +1112,13 @@
     const easeMode = currentEaseMode();
     document.querySelectorAll('.ease-mode-btn').forEach((button) => {
       const active = button.dataset.easeMode === easeMode;
+      const unavailable = !easeModeAllowedForMode(state.mode, button.dataset.easeMode);
       button.classList.toggle('active', active);
       button.setAttribute('aria-pressed', String(active));
+      button.disabled = unavailable;
+      button.setAttribute('aria-disabled', String(unavailable));
+      if (unavailable) button.title = easeModeUnavailableTitle(button.dataset.easeMode);
+      else if (button.title && !button.getAttribute('data-i18n-title')) button.title = '';
     });
     ui.viewGroup.hidden = state.mode !== 'bezier';
     // Easing-wheel shapes honor In / Out / In Out in every curve mode, including Bezier.
@@ -1086,7 +1159,7 @@
     ui.app.classList.toggle('preset-bottom', settings.location === 'bottom');
     ui.app.classList.toggle('reduce-motion', settings.reduceMotion);
     ui.multiModal.classList.toggle('reduce-motion', settings.reduceMotion);
-    ui.toast.classList.toggle('reduce-motion', settings.reduceMotion);
+    if (ui.toast) ui.toast.classList.toggle('reduce-motion', settings.reduceMotion);
     setStyle(ui.app, '--preset-box-size', `${settings.presetSize}px`);
     window.VeloTheme.apply(settings);
     const presetBasis = `${['right', 'left'].includes(settings.location)
@@ -1923,8 +1996,43 @@
 
   const HANDLE_HIT_RADIUS = 16;
 
+  // Physics handles are 8px squares (or r=5 circles); keep a half-handle margin inside the
+  // plot so decay (u = 1) and long bounce periods (u > 1) never hang over the right edge.
+  function clampHandlePoint(x, y, metrics) {
+    const marginX = Math.min(6, metrics.width / 2);
+    const marginY = Math.min(6, metrics.height / 2);
+    return [
+      model.clamp(x, metrics.left + marginX, metrics.left + metrics.width - marginX),
+      model.clamp(y, metrics.top + marginY, metrics.top + metrics.height - marginY)
+    ];
+  }
+
+  function rawPhysicsHandleX(kind) {
+    if (kind === 'elastic_control') return 0.5 / state.frequency;
+    if (kind === 'bounce_control') return state.bounce_period * (state.restitution + 1) * 0.5;
+    return null;
+  }
+
+  function physicsHandlePoints(metrics) {
+    const range = metrics.valueRange;
+    if (state.mode === 'elastic') {
+      const gain = state.elastic_gain;
+      return {
+        control: clampHandlePoint(metrics.left + rawPhysicsHandleX('elastic_control') * metrics.width, toY(state.direction === 'in' ? gain : 1 - gain, range, metrics), metrics),
+        decay: clampHandlePoint(metrics.left + metrics.width, toY((state.decay - 1) / 19, range, metrics), metrics)
+      };
+    }
+    if (state.mode === 'bounce') {
+      const c = state.restitution;
+      return {
+        control: clampHandlePoint(metrics.left + rawPhysicsHandleX('bounce_control') * metrics.width, toY(1 - c * c, range, metrics), metrics)
+      };
+    }
+    return null;
+  }
+
   function handlePointFor(target, metrics) {
-    if (!target) return null;
+    if (!target || wheelEaseActive(state)) return null;
     if (target.kind === 'multiHandle') {
       const anchor = multiBezierPositions(metrics).find((item) => item.index === target.segmentIndex + (target.pointIndex === 2 ? 1 : 0));
       if (!anchor) return null;
@@ -1938,15 +2046,10 @@
       const points = bezierHandlePositions(metrics);
       return target.kind === 'bezier1' ? points.first : points.second;
     }
-    if (target.kind === 'elastic_control') {
-      const gain = state.elastic_gain;
-      return [metrics.left + (0.5 / state.frequency) * metrics.width, toY(state.direction === 'in' ? gain : 1 - gain, metrics.valueRange, metrics)];
-    }
-    if (target.kind === 'elastic_decay') {
-      return [metrics.left + metrics.width, toY((state.decay - 1) / 19, metrics.valueRange, metrics)];
-    }
-    if (target.kind === 'bounce_control') {
-      return [metrics.left + state.bounce_period * (state.restitution + 1) * 0.5 * metrics.width, toY(1 - state.restitution * state.restitution, metrics.valueRange, metrics)];
+    if (target.kind === 'elastic_control' || target.kind === 'elastic_decay' || target.kind === 'bounce_control') {
+      const handles = physicsHandlePoints(metrics);
+      if (!handles) return null;
+      return target.kind === 'elastic_decay' ? handles.decay : handles.control;
     }
     return null;
   }
@@ -2033,6 +2136,9 @@
   function findHandle(x, y) {
     const metrics = graphMetrics();
     const candidates = [];
+    // Wheel ease shapes are generated from ease_mode + direction + overshoot; stored Bezier
+    // and physics handles do not drive them, so nothing on the curve is draggable.
+    if (wheelEaseActive(state)) return null;
     if (state.mode === 'bezier' && state.segments) {
       multiBezierPositions(metrics).forEach((anchor) => {
         if (anchor.incoming) candidates.push({ kind: 'multiHandle', segmentIndex: anchor.index - 1, pointIndex: 2, x: anchor.incoming[0], y: anchor.incoming[1] });
@@ -2044,11 +2150,12 @@
       candidates.push({ kind: 'bezier1', x: points.first[0], y: points.first[1] });
       candidates.push({ kind: 'bezier2', x: points.second[0], y: points.second[1] });
     } else if (state.mode === 'elastic') {
-      candidates.push({ kind: 'elastic_control', x: metrics.left + (0.5 / state.frequency) * metrics.width, y: toY(state.direction === 'in' ? state.elastic_gain : 1 - state.elastic_gain, metrics.valueRange, metrics) });
-      candidates.push({ kind: 'elastic_decay', x: metrics.left + metrics.width, y: toY((state.decay - 1) / 19, metrics.valueRange, metrics) });
+      const handles = physicsHandlePoints(metrics);
+      candidates.push({ kind: 'elastic_control', x: handles.control[0], y: handles.control[1] });
+      candidates.push({ kind: 'elastic_decay', x: handles.decay[0], y: handles.decay[1] });
     } else {
-      const c = state.restitution;
-      candidates.push({ kind: 'bounce_control', x: metrics.left + state.bounce_period * (c + 1) * 0.5 * metrics.width, y: toY(1 - c * c, metrics.valueRange, metrics) });
+      const handles = physicsHandlePoints(metrics);
+      candidates.push({ kind: 'bounce_control', x: handles.control[0], y: handles.control[1] });
     }
     let nearest = null;
     let distance = Infinity;
@@ -2114,14 +2221,16 @@
       else if (speedView) state.y2 = model.clamp(1 - y * (1 - x), -8, 8);
       else state['y' + suffix] = model.clamp(y, -8, 8);
     } else if (drag.kind === 'elastic_control') {
-      state.frequency = 0.5 / Math.max(0.001, x);
+      const ux = model.clamp(x + (drag.grabOffsetX || 0), 0.05, 1);
+      state.frequency = 0.5 / Math.max(0.001, ux);
       state.elastic_gain = state.direction === 'in' ? clamp01(y) : 1 - clamp01(y);
     } else if (drag.kind === 'elastic_decay') {
       state.decay = state.direction === 'in' ? 19 * (1 - clamp01(y)) + 1 : 19 * clamp01(y) + 1;
     } else {
+      const ux = model.clamp(x + (drag.grabOffsetX || 0), 0.0001, 2);
       const restitution = Math.sqrt(1 - clamp01(y));
       state.restitution = model.clamp(restitution, 0, Math.sqrt(0.999));
-      state.bounce_period = 2 * x / (state.restitution + 1);
+      state.bounce_period = 2 * ux / (state.restitution + 1);
     }
     clearPresetSelection();
     const handlePoint = handlePointFor(drag, metrics);
@@ -2160,8 +2269,15 @@
     drag = Object.assign({}, handle, { before: stateText(), pointerId: event.pointerId === undefined ? 1 : event.pointerId });
     hoverTarget = null;
     ui.canvas.style.cursor = 'grabbing';
+    const metrics = graphMetrics();
     if (state.mode === 'bezier' && editView === 'speed') {
-      drag.speedRange = graphMetrics().speedRange.slice();
+      drag.speedRange = metrics.speedRange.slice();
+    }
+    // A physics handle clamped to the plot edge sits left of its raw u; keep that offset so
+    // grabbing it does not snap frequency or bounce_period to the clamped position.
+    const rawX = rawPhysicsHandleX(handle.kind);
+    if (rawX !== null && metrics.width > 0) {
+      drag.grabOffsetX = rawX - clamp01((event.clientX - rect.left - metrics.left) / metrics.width);
     }
     try { ui.canvas.setPointerCapture(drag.pointerId); } catch (error) { /* document-level move/up remains available */ }
     updateFromPointer(event);
@@ -2254,6 +2370,11 @@
       openMultiPointDialog();
       return;
     }
+    // Wheel ease shapes ignore state.segments, so splitting would mutate an invisible curve.
+    if (state.ease_mode && state.ease_mode !== 'standard') {
+      showStatus('status.mode', { mode: { key: `mode.${state.ease_mode}` } });
+      return;
+    }
     const rect = ui.canvas.getBoundingClientRect();
     const x = event.clientX - rect.left, y = event.clientY - rect.top;
     if (findHandle(x, y)) return;
@@ -2306,7 +2427,7 @@
   }
 
   function applyAnchorAction(action) {
-    if (contextAnchorIndex === null) return;
+    if (contextAnchorIndex === null || wheelEaseActive(state)) return;
     const index = contextAnchorIndex;
     if (action === 'smooth') state = model.smoothAnchor(state, index);
     else state = model.removeAnchor(state, index, action === 'preserve');
@@ -2319,7 +2440,10 @@
   }
 
   function deletePoint(event) {
-    if (state.mode !== 'bezier' || !state.segments || editView !== 'value') return;
+    if (state.mode !== 'bezier' || !state.segments || editView !== 'value' || wheelEaseActive(state)) {
+      closeAnchorMenu();
+      return;
+    }
     const rect = ui.canvas.getBoundingClientRect();
     const x = event.clientX - rect.left, y = event.clientY - rect.top;
     const metrics = graphMetrics();
@@ -2795,6 +2919,11 @@
   }
 
   function reverseCurve() {
+    // A Bezier wheel curve is shaped by direction, not by the stored segments, so flip
+    // direction too; otherwise Reverse would only edit the hidden Bezier curve.
+    if (wheelEaseActive(state) && state.mode === 'bezier') {
+      state.direction = state.direction === 'in' ? 'out' : state.direction === 'out' ? 'in' : 'inout';
+    }
     state = model.reverse(state);
     closeAnchorMenu();
     clearPresetSelection();
@@ -2803,6 +2932,7 @@
   }
 
   function smoothAllCurve() {
+    if (wheelEaseActive(state)) return;
     const result = model.smoothAllAnchors(state);
     state = result.state;
     closeAnchorMenu();
@@ -3120,19 +3250,22 @@
     button.addEventListener('click', () => {
       state.mode = button.dataset.mode;
       clearPresetSelection();
+      // updateControls() normalizes ease_mode, so switching from Bezier + attack/return/yoyo
+      // into Elastic/Bounce falls back to standard instead of an inert combination.
       updateControls();
       renderPresetList();
-      showStatus('status.mode', { mode: i18n.t(`mode.${state.mode}`) });
+      showStatus('status.mode', { mode: { key: `mode.${state.mode}` } });
     });
   });
   document.querySelectorAll('.ease-mode-btn').forEach((button) => {
     button.addEventListener('click', () => {
       const next = button.dataset.easeMode;
-      if (!next || next === currentEaseMode()) return;
+      if (!next || next === currentEaseMode() || !easeModeAllowedForMode(state.mode, next)) return;
       state.ease_mode = next;
       clearPresetSelection();
       updateControls();
       scheduleLivePreview();
+      showStatus('status.mode', { mode: { key: `mode.${currentEaseMode()}` } });
     });
   });
   document.querySelectorAll('.view-btn').forEach((button) => {
