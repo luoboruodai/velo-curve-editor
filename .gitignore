@@ -12,3 +12,7 @@ release/
 dist/
 ae/installer/payload/
 dist/installer-build/
+installer_app/build/
+installer_app/ui/node_modules/
+installer_app/ui/dist/
+installer_app/ui/*.tsbuildinfo

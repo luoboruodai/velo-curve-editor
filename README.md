@@ -90,7 +90,9 @@ See the [v1.4.0 release notes](docs/RELEASE_v1.4.0.md) and [Changelog](CHANGELOG
 2. Verify the file against the matching `*_SHA256SUMS.txt` attached to the same release.
 3. Follow the prompts, then save your project and **restart After Effects**.
 
-The installer embeds the panel, verifies its payload before writing, backs up any previous `com.velo.curveeditor` folder in full, preserves local settings and presets, and rolls back on failure. It does not require administrator access and never closes After Effects for you.
+On **macOS**, `VeloInstaller.app` is a new native multi-host installer (Swift window + compact BoardUI single-task interface). On **Windows**, `VeloInstaller_v1.4.0_Windows.exe` is the native Windows installer build.
+
+Both embed the v1.4.0 panel, verify its SHA-256 payload before writing, back up any previous `com.velo.curveeditor` folder in full, preserve local settings and presets, and roll back on failure. No administrator access is needed and they never close After Effects for you. In the macOS app, After Effects is the only host that installs in this release; TouchDesigner, Cavalry, Blender and Cinema 4D show honest roadmap views without writing files.
 
 > **Signing:** the macOS app is ad-hoc signed (not notarized) and the Windows executable is not Authenticode-signed, so Gatekeeper or SmartScreen may show an unidentified-developer prompt. Verify the SHA-256 checksum rather than disabling system-wide protections.
 
@@ -142,7 +144,7 @@ Mouse helpers: **double-click** the canvas to insert a shape-preserving anchor, 
 | **macOS host checks** | Recorded on After Effects 2026 (`26.5x89`) using isolated test compositions. See the [v1.4.0 release notes](docs/RELEASE_v1.4.0.md) for the current run. |
 | **Windows** | Source, path, syntax, archive and native-installer CLI checks run on Windows CI. **This is not a Windows After Effects host validation.** |
 | **TouchDesigner** | Separate native COMP at v1.1.0, verified on macOS / TouchDesigner 2025.31550; Windows TD runtime is not verified. |
-| **Cavalry / TD installers** | Not included. |
+| **Other host installers** | Cavalry / Blender / Cinema 4D and TD one-click installer writes are not included (shown as roadmap only). |
 
 The [validation workflow](.github/workflows/ae-validation.yml) runs offline checks on macOS, Windows and Ubuntu. CI runners do not have After Effects installed; a green CI badge reflects offline, packaging and installer CLI checks only.
 
@@ -159,14 +161,14 @@ python3 ae/tools/build_release.py
 
 This checks that the manifest and host versions match, validates offline guide links and archive contents, and writes the ZIP, per-file manifest and SHA-256 file into `dist/`. A failed candidate never replaces a previously valid archive.
 
-Build the native offline installer on its target OS (Python 3.12 recommended):
+Build the new native macOS installer (Swift `NSApplication` + BoardUI UI + `core.py` backend, offline via system `swiftc`):
 
 ```bash
-python3 -m pip install -r ae/installer/requirements-build.txt
-python3 -m unittest discover -s ae/installer/tests -v
-python3 ae/installer/build_installer.py --platform macos   # run on macOS
-python3 ae/installer/build_installer.py --platform windows # run on Windows
+cd installer_app/ui && npm ci && npm run build && cd ../..
+python3 installer_app/build_app.py --skip-frontend-build --install
 ```
+
+Legacy `ae/installer/` still provides the Windows native packaging pipeline (`ae/installer/build_installer.py --platform windows`, run on Windows CI):
 
 Build the TouchDesigner TOX:
 

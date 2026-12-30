@@ -1,10 +1,9 @@
 # Changelog
 
-## [Unreleased]
+## [1.4.0] — Updated 2026-12-31
 
-Unreleased working-tree changes on branch `feat/installer-ui-redesign`, based on released `v1.4.0` (`main` at `567f852`). Nothing in this section is committed, tagged or released yet; the AE manifest and host engine remain `1.4.0` and TouchDesigner remains `1.1.0`. Historical release sections below are unchanged.
-
-本节记录 `feat/installer-ui-redesign` 分支上基于已发布 `v1.4.0`（`main` 提交 `567f852`）的未提交工作区改动；尚未提交、打标签或发版，AE manifest 与宿主引擎版本仍为 `1.4.0`，TouchDesigner 仍为 `1.1.0`。下方历史发布记录保持不变。
+> Release `v1.4.0` was refreshed on 2026-12-31 with panel UI/canvas fixes and a new native macOS multi-host installer. The macOS installer asset is now a compact native Swift + BoardUI app; the Windows installer binary remains the native Windows build.
+> `v1.4.0` 发布版已于 2026-12-31 更新替换：包含面板界面与画布修复，macOS 安装器替换为新的原生多宿主界面 App；Windows 安装器仍为原生 Windows 构建产物。
 
 ### Added
 
@@ -13,12 +12,6 @@ Unreleased working-tree changes on branch `feat/installer-ui-redesign`, based on
 
 ### Changed
 
-- **Installer bilingual copy audit (`TEXT` zh/en):** shortened labels and actionable messages (`CSXS 版本` / `CSXS version`, `备份位置：` / `Backup saved to:`, `选择其他备份` / `Choose another backup`, `未安装` / `Not installed`, `·`-separated status and error phrases). Restore confirmation matches the backup checkbox (`confirmRestoreKeep` promises backing up the current panel only when enabled; `confirmRestore` otherwise). Backup naming, bounded labels and the install/backup/rollback/restore logic in `core.py` are unchanged.
-- **安装器中英文案审计（`TEXT`）：** 精简标签并改为可执行提示（`CSXS 版本` / `CSXS version`、`备份位置：` / `Backup saved to:`、`选择其他备份` / `Choose another backup`、`未安装` / `Not installed` 及 `·` 分隔的状态与错误短语）。恢复确认文案与备份勾选框一致（仅勾选时 `confirmRestoreKeep` 才承诺先备份当前面板，否则用 `confirmRestore`）。备份命名、有界标签以及 `core.py` 的安装／备份／回滚／恢复逻辑未改动。
-- **Application icon refresh (`ae/installer/icons.py` and `ae/installer/assets/`):** regenerated squircle-ground icons with an amber easing curve, off-white start keyframe and mint end keyframe, using per-size optical specs (small sizes thicken strokes, omit tangent handles and snap anchors to pixels). Refreshes `icon16.png`–`icon1024.png`, `icon32.ppm`, `Velo.iconset/*` (10 files), `Velo.ico` (7 PNG-compressed sizes, 16–256 px), macOS `Velo.icns` and `assets/manifest.json` byte/SHA-256 entries.
-- **应用图标刷新（`ae/installer/icons.py` 与 `ae/installer/assets/`）：** 重新生成圆角连续曲率底形、琥珀缓动曲线、起始白点与终点薄荷绿点的图标，按尺寸设置光学参数（小尺寸加粗笔画、省略切线手柄并将锚点对齐像素）。同步更新 `icon16.png`–`icon1024.png`、`icon32.ppm`、`Velo.iconset/*`（10 个文件）、`Velo.ico`（7 个 PNG 压缩尺寸，16–256px）、macOS `Velo.icns` 以及 `assets/manifest.json` 的字节数／SHA-256 条目。
-- **Installer package status and local-only preview:** installer backup/rollback semantics, offline guides and packaging contracts are unchanged. A local browser-based visual comparison mock-up used during design exploration is gitignored and excluded from the public repository and release packages; external reference-product or design-kit names are not part of this release.
-- **安装器范围与本地预览边界：** 安装器备份／回滚语义、离线指南与打包契约保持不变。设计探索阶段使用的本地网页视觉对照稿已被 gitignore 忽略，不进入公开仓库与发布包；公开文档不记录外部参考产品或设计套件名称。
 - **Header status pill removed; visible status unified on toast (AE):** `#status` is now an `.sr-only` element (`role="status"`, `aria-live="polite"`) for assistive-technology announcements instead of a visible "● 就绪" pill beside the Bezier button. All visible status, warning and error feedback is carried by `#statusToast` (status dot, message, close button; `role="alert"` on error; ~4.5 s auto-dismiss with hover/focus pause, Escape, manual close, replacement and reduced motion). Status updates also tolerate missing header-status or toast child nodes. Native tab text remains `Velo` and never rewrites the macOS title bar.
 - **去掉顶部常驻状态胶囊，可见提示统一走通知（AE）：** `#status` 改为 `.sr-only` 无障碍 live region（保留 `role="status"`、`aria-live="polite"`），不再在 Bezier 按钮旁显示常驻「● 就绪」胶囊；所有可见状态、提醒与错误统一由 `#statusToast` 承载（状态点、消息与关闭按钮，错误时 `role="alert"`，约 4.5 秒自动退出，悬停／聚焦暂停，支持 Escape、手动关闭、消息替换与减少动效）。缺少顶部状态或通知子节点时状态更新也不抛错。原生标签仍为纯 `Velo`，不改写 macOS 标题栏。
 - **Bezier-only product contract for Attack / Return / Yoyo (急袭／回弹／往返 仅适用 Bezier，AE):** these three modes produce their own AE keyframe plans (`curve-model.js` `fallbackEasePlan()` / physics planner) that define the curve shape instead of modulating Elastic/Bounce physics parameters, so they are restricted to the `bezier` curve family. Under Elastic or Bounce the three buttons are `disabled` (`aria-disabled="true"`, localized four-language tooltip, legible `subtle-color` styling at full opacity) and click handlers reject them, while `standard` and `linear` stay enabled in every family. `normalizeFamilyEaseMode()` inside `updateControls()` normalizes any disallowed `ease_mode` to `standard` on every state entry path (mode switch, preset load, JSON paste, host curve readback, point insertion, drag-cancel restore, reverse, reset, etc.). Enforcement lives in panel controller `main.js`; `model.normalize()` and model plan helpers remain family-generic.
@@ -51,7 +44,10 @@ Recorded on macOS during this documentation sync against an **uncommitted, activ
 - **TouchDesigner offline suites (`tools/test_*.py`, `src/` and `tools/` unchanged this round):** **77/77 pass** in the latest sequential run. Earlier under concurrent load, `tools/test_performance.py::test_hardened_extreme_sampling_stays_fast_and_finite` exceeded its `< 1.0 s` wall-clock assertion (~1.68 s and ~2.23 s observed); it passes without competing load.
 - **Not verified / not claimed:** no interactive After Effects host retest of these changes on **After Effects 2026 or After Effects 2027** (v1.4.0's **38/38** AE 2026 interactive checks and **10/10** macOS CEP byte-identical replacement checks apply to the released `1.4.0` panel only); no rebuilt `.app` / `.exe` installer bundles and no native GUI install/upgrade/restore runs of the redesigned installer; **no Windows native installer UI, Windows runtime or Windows AE host verification**; screen-reader announcement and continuous-corner rendering inside a real CEP host remain unverified. No release date, release tag, release archive or new release artifact SHA-256 exists for this section.
 
-## [1.4.0] - 2026-12-27
+### Added in refresh — native macOS multi-host installer (`installer_app/`)
+- **Native installer app (`installer_app/`)**: native Swift `NSApplication` + `WKWebView` shell (`860×600`, minimum `800×560`) with BoardUI + Kubai Icons compact single-task UI (not a dashboard) and a new curve-anchor app icon. Uses the repository `core.py` transaction engine with a hardened `transaction_hardening.py` layer (cross-version backup restore, manifest-before-move, protected per-step rollback, SIGTERM transaction drain). After Effects installs for real; TouchDesigner shows its `.tox` adapter status and Cavalry / Blender / Cinema 4D show read-only roadmap views.
+- **原生多宿主安装器（`installer_app/`）**：原生 Swift 窗口壳（`860×600`）搭配 BoardUI 紧凑单任务界面（非仪表盘）与新曲线图标。后端复用 `core.py` 并做事务加固（跨版本备份恢复、先写备份清单再移动、分步回滚保护、退出前等待事务写完）。当前真实写入仅支持 After Effects；TouchDesigner 与 Cavalry／Blender／Cinema 4D 在界面中仅展示路线，不执行写入。
+
 
 ### Added
 

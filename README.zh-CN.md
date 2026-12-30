@@ -90,7 +90,9 @@ Velo 是为动效设计师打造的曲线编辑器，让节奏控制回到自己
 2. 使用同一发布页对应的 `*_SHA256SUMS.txt` 核对文件完整性。
 3. 按提示完成安装，保存工程后**重新启动 After Effects**。
 
-安装器内嵌面板并在写入前校验，默认完整备份旧的 `com.velo.curveeditor` 目录，保留本机设置与预设，失败时自动回滚。不需要管理员权限，也不会自动关闭 After Effects。
+**macOS** 的 `VeloInstaller.app` 是全新的原生多宿主安装器（Swift 原生窗口 + BoardUI 紧凑单任务界面，非仪表盘）。**Windows** 的 `VeloInstaller_v1.4.0_Windows.exe` 为原生 Windows 安装器构建。
+
+两者都内嵌 v1.4.0 面板并在写入前做 SHA-256 校验，默认完整备份旧的 `com.velo.curveeditor` 目录，保留本机设置与预设，失败时自动回滚。不需要管理员权限，也不会自动关闭 After Effects。当前 macOS 新版安装器只对 After Effects 执行真实安装；TouchDesigner、Cavalry、Blender、Cinema 4D 仅展示适配路线，不写入文件。
 
 > **签名说明：** macOS 应用采用 ad-hoc 签名（未公证），Windows 程序未做 Authenticode 签名，Gatekeeper 或 SmartScreen 可能提示开发者身份未知。请核对 SHA-256 校验值，不要关闭系统全局安全防护。
 
@@ -142,7 +144,7 @@ TouchDesigner 使用**独立的原生 COMP**，而不是 CEP 面板：
 | **macOS 宿主** | 已在 After Effects 2026（`26.5x89`）的隔离测试合成中验收；本轮结果见 [v1.4.0 版本说明](docs/RELEASE_v1.4.0.md)。 |
 | **Windows** | 在 Windows CI 执行源码、路径、语法、归档与原生安装器 CLI 检查，**不等同于 Windows AE 实机验收**。 |
 | **TouchDesigner** | 独立的 v1.1.0 原生 COMP，已在 macOS / TouchDesigner 2025.31550 验证；Windows TD 运行时尚未实测。 |
-| **Cavalry / TD 安装器** | 暂未提供。 |
+| **其他宿主安装器** | Cavalry／Blender／Cinema 4D 与 TD 一键写入暂未开放（界面内仅展示路线）。 |
 
 [验证工作流](.github/workflows/ae-validation.yml)在 macOS、Windows 与 Ubuntu 上运行离线检查。CI 运行环境未安装 After Effects，绿色徽章仅代表离线、打包与安装器 CLI 检查通过。
 
